@@ -1,5 +1,7 @@
 # Closet Planner
 
+**Live app:** https://aharonee.github.io/room-designer/
+
 A static web app for laying out rooms and designing closets, wardrobes and shelving, then placing them in the room and checking the result in 3D. It runs entirely in the browser: no server or account, and the data stays on your device.
 
 - **2D plan:** draw walls or rectangular rooms, drag corners and walls, and add full-height niches, partial recesses, doors and windows. Every wall shows its inside length; click a length and type a value (`3.4m`, `340cm`, `3000+400`).

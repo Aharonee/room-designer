@@ -7,7 +7,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: 'http://localhost:4173/closet-planner/',
+    baseURL: 'http://localhost:4173/room-designer/',
     trace: 'off',
     viewport: { width: 1440, height: 880 },
     // Software WebGL so the 3D views render on machines without a GPU.
@@ -18,8 +18,8 @@ export default defineConfig({
   ],
   webServer: {
     // Served from a sub-path, like GitHub Pages serves a project site.
-    command: 'npm run build && npx vite preview --port 4173 --strictPort --base /closet-planner/',
-    url: 'http://localhost:4173/closet-planner/',
+    command: 'npm run build && npx vite preview --port 4173 --strictPort --base /room-designer/',
+    url: 'http://localhost:4173/room-designer/',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },
