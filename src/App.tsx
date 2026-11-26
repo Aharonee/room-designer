@@ -2,8 +2,15 @@ import { lazy, Suspense, useEffect } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { useUiStore, type PlanToolId, type ViewId } from '@/store/uiStore';
 import { HelpDialog } from '@/views/panels/HelpDialog';
-import { deleteSelection, Inspector, rotateSelection } from '@/views/panels/Inspector';
+import {
+  deleteSelection,
+  duplicateSelection,
+  Inspector,
+  nudgeSelection,
+  rotateSelection,
+} from '@/views/panels/Inspector';
 import { Library } from '@/views/panels/Library';
+import { MaterialsDialog } from '@/views/panels/MaterialsDialog';
 import { PricingDialog } from '@/views/panels/PricingDialog';
 import { ProjectsDialog } from '@/views/panels/ProjectsDialog';
 import { PlanView } from '@/views/plan2d/PlanView';
@@ -24,6 +31,13 @@ const TOOL_KEYS: Record<string, PlanToolId> = {
   n: 'niche',
   d: 'door',
   o: 'window',
+  m: 'measure',
+};
+const ARROWS: Record<string, [number, number]> = {
+  arrowleft: [-1, 0],
+  arrowright: [1, 0],
+  arrowup: [0, -1],
+  arrowdown: [0, 1],
 };
 const VIEW_KEYS: Record<string, ViewId> = { '1': 'plan', '2': '3d', '3': 'split', '4': 'closet' };
 
@@ -43,6 +57,10 @@ function useShortcuts() {
         e.preventDefault();
         return proj.redo();
       }
+      if ((e.ctrlKey || e.metaKey) && k === 'd' && ui.view !== 'closet') {
+        e.preventDefault();
+        return duplicateSelection();
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (VIEW_KEYS[k]) return ui.set({ view: VIEW_KEYS[k] });
       if (ui.view === 'closet' || ui.dialog) return;
@@ -55,6 +73,12 @@ function useShortcuts() {
         return;
       }
       if (k === 'delete' || k === 'backspace') return deleteSelection();
+      const arrow = ARROWS[k];
+      if (arrow && ui.selection) {
+        e.preventDefault();
+        const step = e.shiftKey ? 100 : 10;
+        return nudgeSelection(arrow[0] * step, arrow[1] * step);
+      }
       if (k === 'q' || (k === 'e' && ui.selection?.kind === 'instance'))
         return rotateSelection(((k === 'e' ? 1 : -1) * Math.PI) / 2);
       if (k === 'e') return ui.setTool('recess');
@@ -97,6 +121,7 @@ export function App() {
       {dialog === 'projects' && <ProjectsDialog />}
       {dialog === 'pricing' && <PricingDialog />}
       {dialog === 'help' && <HelpDialog />}
+      {dialog === 'materials' && <MaterialsDialog />}
       {toast && <div className={`toast ${toast.level}`}>{toast.message}</div>}
     </div>
   );

@@ -9,6 +9,7 @@ import {
   type ProjectSummary,
 } from '@/store/persistence';
 import { useProjectStore } from '@/store/projectStore';
+import { MAX_SHARE_CHARS, shareUrl } from '@/store/share';
 import { useUiStore } from '@/store/uiStore';
 import { Dialog } from '@/ui/Dialog';
 import { Icon } from '@/ui/Icon';
@@ -73,6 +74,26 @@ export function ProjectsDialog() {
           }}
         >
           <Icon name="upload" size={16} /> Import file
+        </button>
+        <button
+          className="btn"
+          title="Copy a link that contains the whole project"
+          onClick={async () => {
+            const url = await shareUrl(useProjectStore.getState().project);
+            if (url.length > MAX_SHARE_CHARS)
+              return ui.showToast(
+                `Project is too large for a link (${Math.round(url.length / 1000)} k characters) — export a file instead`,
+                'error',
+              );
+            try {
+              await navigator.clipboard.writeText(url);
+              ui.showToast('Share link copied — opening it imports a copy of this project');
+            } catch {
+              prompt('Copy this link:', url);
+            }
+          }}
+        >
+          <Icon name="share" size={16} /> Copy share link
         </button>
       </div>
       <table className="table projects">

@@ -35,7 +35,7 @@ export function SolidMesh({ s, color }: { s: Solid; color: string }) {
     new THREE.Vector3(0, 1, 0),
     to.clone().sub(from).normalize(),
   );
-  const isHw = s.tag === 'rod' || s.tag === 'handle';
+  const isHw = s.tag === 'rod' || s.tag === 'handle' || s.tag === 'door-handle';
   return (
     <mesh
       geometry={unitCyl}
@@ -92,9 +92,7 @@ export function ClosetModel({
   openDoors?: number;
 }) {
   const panels = showFronts ? build.panels : build.panels.filter((p) => p.role !== 'door');
-  const solids = showFronts
-    ? build.solids
-    : build.solids.filter((s) => s.tag !== 'handle' || !build.panels.some((p) => p.role === 'door'));
+  const solids = showFronts ? build.solids : build.solids.filter((s) => s.tag !== 'door-handle');
   return (
     <group>
       {panels.map((p) => (

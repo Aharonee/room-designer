@@ -11,7 +11,8 @@ import { Icon } from '@/ui/Icon';
 import { useState } from 'react';
 import { ClosetInspector } from './ClosetInspector';
 import { ClosetPreview3D } from './ClosetPreview3D';
-import { Elevation } from './Elevation';
+import { Menu } from '@/ui/Menu';
+import { Elevation, elevationExport } from './Elevation';
 
 export function ClosetDesigner() {
   const project = useProject();
@@ -155,6 +156,14 @@ export function ClosetDesigner() {
           >
             <Icon name="copy" size={16} />
           </button>
+          <Menu
+            title="Export the front view as an image"
+            button={<Icon name="image" size={16} />}
+            items={[
+              { label: 'Front view — PNG', onClick: () => void elevationExport.current?.('png') },
+              { label: 'Front view — SVG', onClick: () => void elevationExport.current?.('svg') },
+            ]}
+          />
           <button
             className="btn small"
             title="Export design to a file"

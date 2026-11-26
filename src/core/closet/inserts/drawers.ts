@@ -39,8 +39,9 @@ export const drawersInsert: InsertType = {
         material: frontMaterial,
         box: { x: fx0 + gap / 2, y: y0, z: fz, w: fx1 - fx0 - gap, h, d: t },
       });
-      const bh = Math.max(60, h - 50);
-      const by = y0 + 15;
+      // The body sits inside the section even when the overlay front extends past it.
+      const by = Math.max(box.y + 3, y0 + 15);
+      const bh = Math.max(60, Math.min(h - 50, box.y + box.h - by - 5));
       const bz = fz - bodyDepth;
       const bw = box.w - 26; // 13 mm runner clearance each side
       const bx = box.x + 13;

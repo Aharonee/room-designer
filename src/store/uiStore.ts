@@ -2,7 +2,8 @@
 import { create } from 'zustand';
 
 export type ViewId = 'plan' | '3d' | 'split' | 'closet';
-export type PlanToolId = 'select' | 'wall' | 'room' | 'niche' | 'door' | 'window' | 'recess' | 'place';
+export type PlanToolId =
+  'select' | 'wall' | 'room' | 'niche' | 'door' | 'window' | 'recess' | 'measure' | 'place';
 export type CameraMode = 'orbit' | 'top' | 'walk';
 
 export type Selection =
@@ -42,7 +43,7 @@ interface UiState extends Prefs {
   editingClosetId: string | null;
   showFronts: boolean;
   closetSelection: string | null;
-  dialog: null | 'projects' | 'pricing' | 'help';
+  dialog: null | 'projects' | 'pricing' | 'help' | 'materials' | 'share';
   toast: { message: string; level: 'info' | 'error' } | null;
   set: (patch: Partial<UiState>) => void;
   setTool: (tool: PlanToolId) => void;

@@ -5,7 +5,10 @@ import type { Vec2 } from '@/core/math/vec';
 import { usePlanGeometry, useProject } from '@/store/hooks';
 import { projectStore } from '@/store/projectStore';
 import { useUiStore } from '@/store/uiStore';
+import { exportSvgElement, nextFrame, type ImageFormat } from '@/ui/exportImage';
 import { LengthInput } from '@/ui/fields';
+import { Menu } from '@/ui/Menu';
+import { instanceCorners, instanceFootprint } from '@/core/placement/footprint';
 import { Icon } from '@/ui/Icon';
 import {
   DimensionsLayer,
@@ -150,6 +153,32 @@ export function PlanView() {
     };
   }, []);
 
+  /** Export the whole plan (not just the visible part) at the current zoom's line weights. */
+  const exportImage = async (format: ImageFormat) => {
+    const pts: Vec2[] = Object.values(project.plan.nodes).map((n) => ({ x: n.x, y: n.y }));
+    for (const inst of Object.values(project.instances)) {
+      const fp = instanceFootprint(project, inst);
+      if (fp) pts.push(...instanceCorners(inst, fp));
+    }
+    if (!pts.length) return useUiStore.getState().showToast('Nothing to export yet', 'error');
+    useUiStore.getState().select(null);
+    await nextFrame();
+    const pad = 40 / vp.s;
+    const x0 = Math.min(...pts.map((p) => p.x)) - pad;
+    const y0 = Math.min(...pts.map((p) => p.y)) - pad;
+    const x1 = Math.max(...pts.map((p) => p.x)) + pad;
+    const y1 = Math.max(...pts.map((p) => p.y)) + pad;
+    const w = (x1 - x0) * vp.s;
+    const h = (y1 - y0) * vp.s;
+    await exportSvgElement(svgRef.current!, {
+      name: `${project.name.replace(/\W+/g, '-').toLowerCase()}-plan`,
+      format,
+      viewBox: [(x0 - vp.ox) * vp.s, (y0 - vp.oy) * vp.s, w, h],
+      width: w,
+      height: h,
+    });
+  };
+
   const zoomBy = (f: number) =>
     setVp((v) => {
       const s = Math.max(0.01, Math.min(3, v.s * f));
@@ -212,19 +241,21 @@ export function PlanView() {
           </pattern>
         </defs>
         <g transform={`scale(${vp.s}) translate(${-vp.ox} ${-vp.oy})`}>
-          <rect x={vp.ox} y={vp.oy} width={viewW} height={viewH} fill="url(#grid-major)" />
+          <rect data-export="skip" x={vp.ox} y={vp.oy} width={viewW} height={viewH} fill="url(#grid-major)" />
           <RoomsLayer geom={geom} selection={selection} />
           <WallsLayer project={project} geom={geom} selection={selection} px={px} />
           <InstancesLayer project={project} geom={geom} selection={selection} px={px} />
           <RoomLabelsLayer geom={geom} px={px} />
           {showDims && <DimensionsLayer geom={geom} unit={project.settings.unit} px={px} />}
-          <NodesLayer
-            project={project}
-            selection={selection}
-            px={px}
-            active={toolId === 'select' || toolId === 'wall'}
-          />
-          {Overlay && <Overlay mmPerPx={px} />}
+          <g data-export="skip">
+            <NodesLayer
+              project={project}
+              selection={selection}
+              px={px}
+              active={toolId === 'select' || toolId === 'wall'}
+            />
+            {Overlay && <Overlay mmPerPx={px} />}
+          </g>
         </g>
       </svg>
       {editor}
@@ -239,6 +270,14 @@ export function PlanView() {
         <button className="icon-btn" title="Fit to plan" onClick={fit}>
           <Icon name="fit" />
         </button>
+        <Menu
+          title="Export plan as an image"
+          button={<Icon name="image" size={16} />}
+          items={[
+            { label: 'PNG image', onClick: () => void exportImage('png') },
+            { label: 'SVG (vector)', onClick: () => void exportImage('svg') },
+          ]}
+        />
         <span className="scale-readout">{Math.round(100 * vp.s * 10) / 10} px/cm</span>
       </div>
     </div>

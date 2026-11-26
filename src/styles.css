@@ -519,6 +519,23 @@ input[type='color'] {
 .table.projects tr.current td {
   background: var(--accent-soft);
 }
+.text-input {
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 4px 6px;
+  width: 100%;
+}
+.table.materials td {
+  vertical-align: middle;
+}
+.table.materials .length-input {
+  width: 90px;
+}
+.table.materials select {
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 3px;
+}
 .price-input {
   width: 72px;
   border: 1px solid var(--line-strong);
@@ -769,6 +786,15 @@ input[type='color'] {
   fill: rgba(59, 111, 216, 0.06);
   stroke: var(--accent);
 }
+.measure line {
+  stroke: #e0559b;
+}
+.measure circle {
+  fill: #e0559b;
+}
+.measure .preview-label {
+  fill: #c23f80;
+}
 .guides line,
 .guide {
   stroke: #e0559b;
@@ -987,6 +1013,11 @@ input[type='color'] {
 .el-section:hover {
   fill: rgba(59, 111, 216, 0.08);
 }
+.el-section.has-issue {
+  stroke: var(--warn);
+  stroke-width: 4;
+  stroke-dasharray: 18 10;
+}
 .el-section.selected {
   fill: rgba(59, 111, 216, 0.16);
   stroke: var(--accent);
@@ -1005,6 +1036,15 @@ input[type='color'] {
 .el-solid {
   stroke: #8f949a;
   stroke-linecap: round;
+  pointer-events: none;
+}
+.el-solid-dot {
+  fill: #8f949a;
+  pointer-events: none;
+}
+.el-solid-box {
+  fill: rgba(195, 199, 204, 0.25);
+  stroke: #9aa0a6;
   pointer-events: none;
 }
 .el-door {
@@ -1075,6 +1115,50 @@ input[type='color'] {
 }
 .cutlist {
   margin-top: 12px;
+}
+
+.menu {
+  position: relative;
+  display: inline-block;
+}
+.menu-list {
+  position: absolute;
+  z-index: 10;
+  min-width: 170px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+.menu-list.right {
+  right: 0;
+}
+.zoom-controls .menu-list {
+  bottom: 100%;
+  margin-bottom: 6px;
+}
+.designer-toolbar .menu-list {
+  top: 100%;
+  margin-top: 4px;
+}
+.menu-list button {
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.menu-list button:hover {
+  background: var(--bg);
+}
+.zoom-controls .menu .btn {
+  border: none;
+  height: 32px;
 }
 
 /* ---------- Dialogs & toast ---------- */

@@ -272,7 +272,7 @@ function computeCloset(def: ClosetDef, materials: Record<string, Material>): Clo
         to: [hx, hy + 80, D + ft + 25],
         radius: 6,
         color: '#9a9da1',
-        tag: 'handle',
+        tag: 'door-handle',
       });
       clearance = Math.max(clearance, w);
       if (w > 600)

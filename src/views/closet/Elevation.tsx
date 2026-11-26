@@ -1,5 +1,6 @@
 /** Front-view editor for a closet: click sections to select, drag dividers to resize. */
 import { useEffect, useRef, useState } from 'react';
+import { exportSvgElement, nextFrame, type ImageFormat } from '@/ui/exportImage';
 import type { ClosetBuild } from '@/core/closet/generate';
 import { moveDivider } from '@/core/closet/ops';
 import type { ClosetDef, Material } from '@/core/model/schema';
@@ -9,6 +10,11 @@ import { useUiStore } from '@/store/uiStore';
 
 /** Screen-pixel margin around the closet for dimension lines. */
 const MARGIN_PX = { l: 80, r: 30, t: 30, b: 80 };
+
+/** Set while an Elevation is mounted; used by the designer toolbar's export menu. */
+export const elevationExport: { current: ((format: ImageFormat) => Promise<void>) | null } = {
+  current: null,
+};
 
 export function Elevation({
   def,
@@ -46,6 +52,23 @@ export function Elevation({
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => {
+    elevationExport.current = async (format) => {
+      useUiStore.getState().set({ closetSelection: null });
+      await nextFrame();
+      await exportSvgElement(svgRef.current!, {
+        name: `${def.name.replace(/\W+/g, '-').toLowerCase()}-front`,
+        format,
+        viewBox: [vbX, vbY, vbW, vbH],
+        width: size.w,
+        height: size.h,
+      });
+    };
+    return () => {
+      elevationExport.current = null;
+    };
+  });
+
   const toLocal = (e: React.PointerEvent) => {
     const pt = svgRef.current!.createSVGPoint();
     pt.x = e.clientX;
@@ -64,6 +87,7 @@ export function Elevation({
   const leaves = Object.values(build.sections).filter((s) => s.leaf);
   const selected = closetSelection ? build.sections[closetSelection] : undefined;
   const fs = 12 * px;
+  const warned = new Set(build.issues.map((i) => i.sectionId).filter(Boolean));
 
   // Dimension chain along the bottom for root columns, along the left for root rows.
   const root = def.root;
@@ -106,7 +130,7 @@ export function Elevation({
       {leaves.map((s) => (
         <g key={s.id}>
           <rect
-            className={`el-section ${closetSelection === s.id ? 'selected' : ''}`}
+            className={`el-section ${closetSelection === s.id ? 'selected' : ''} ${warned.has(s.id) ? 'has-issue' : ''}`}
             x={s.box.x}
             y={Y(s.box.y + s.box.h)}
             width={s.box.w}
@@ -139,19 +163,40 @@ export function Elevation({
           strokeWidth={px}
         />
       ))}
-      {build.solids.map((s, i) =>
-        s.shape === 'cylinder' ? (
-          <line
-            key={i}
-            className={`el-solid ${s.tag ?? ''}`}
-            x1={s.from[0]}
-            y1={Y(s.from[1])}
-            x2={s.to[0]}
-            y2={Y(s.to[1])}
-            strokeWidth={Math.max(2 * s.radius, 3 * px)}
-          />
-        ) : null,
-      )}
+      {build.solids
+        .filter((s) => showFronts || s.tag !== 'door-handle')
+        .map((s, i) =>
+          s.shape === 'cylinder' && Math.abs(s.from[0] - s.to[0]) < 1 && Math.abs(s.from[1] - s.to[1]) < 1 ? (
+            // A bar running front-to-back projects to a dot.
+            <circle
+              key={i}
+              className="el-solid-dot"
+              cx={s.from[0]}
+              cy={Y(s.from[1])}
+              r={Math.max(s.radius, 2 * px)}
+            />
+          ) : s.shape === 'cylinder' ? (
+            <line
+              key={i}
+              className={`el-solid ${s.tag ?? ''}`}
+              x1={s.from[0]}
+              y1={Y(s.from[1])}
+              x2={s.to[0]}
+              y2={Y(s.to[1])}
+              strokeWidth={Math.max(2 * s.radius, 3 * px)}
+            />
+          ) : (
+            <rect
+              key={i}
+              className={`el-solid-box ${s.tag ?? ''}`}
+              x={s.min[0]}
+              y={Y(s.min[1] + s.size[1])}
+              width={s.size[0]}
+              height={s.size[1]}
+              strokeWidth={px}
+            />
+          ),
+        )}
       {fronts.map((p) => (
         <rect
           key={p.id}

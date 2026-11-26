@@ -1,0 +1,135 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+async function open(page: Page) {
+  await page.goto('./');
+  await expect(page.locator('.plan-svg')).toBeVisible();
+}
+const view = (page: Page, name: '3D' | 'Closet designer' | 'Plan') =>
+  page.locator('.topbar .segmented').getByRole('button', { name }).click();
+const labels = (page: Page) => page.locator('[data-hit=label] text').allTextContents();
+
+test('sample project loads and the wardrobe fits its niche', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.wall')).toHaveCount(8);
+  await page.locator('.instance.closet [data-hit=instance]').click({ force: true });
+  await expect(page.locator('.inspector .issue.ok')).toHaveText(/Fits/);
+});
+
+test('typing a wall length resizes the room and undo restores it', async ({ page }) => {
+  await open(page);
+  await page.locator('[data-hit=label]', { hasText: '410 cm' }).click({ force: true });
+  await page.locator('.label-editor input').fill('4.6m');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => labels(page)).toContain('460 cm');
+  expect(await labels(page)).toContain('350 cm'); // side walls stay square
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => labels(page)).toContain('410 cm');
+});
+
+test('closet designer: split a section and change its contents', async ({ page }) => {
+  await open(page);
+  await view(page, 'Closet designer');
+  await page
+    .getByRole('button', { name: /Open shelving/ })
+    .first()
+    .click();
+  await page.locator('.el-section').first().click({ force: true });
+  await page.getByRole('button', { name: /Columns/ }).click();
+  await expect(page.locator('.el-section')).toHaveCount(2);
+  await page.locator('.el-section').nth(1).click({ force: true });
+  await page.getByRole('group', { name: 'Contents' }).locator('select').selectOption('shoes');
+  await page.getByRole('button', { name: 'Cut list' }).click();
+  await expect(page.locator('.cutlist')).toContainText('Shoe shelf');
+});
+
+test('placing a closet on top of the bed is flagged', async ({ page }) => {
+  await open(page);
+  await view(page, 'Closet designer');
+  await page
+    .getByRole('button', { name: /Chest of drawers/ })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Place in plan' }).click();
+  const bed = await page.locator('.instance.furniture [data-hit=instance]').nth(0).boundingBox();
+  await page.mouse.click(bed!.x + bed!.width / 2, bed!.y + bed!.height / 2);
+  await expect(page.locator('.inspector .issue.error').first()).toContainText('Overlaps');
+});
+
+test('measure tool shows a distance', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Measure (M)' }).click();
+  const box = (await page.locator('.plan-svg').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 200, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('.measure text')).toHaveText(/cm/);
+});
+
+test('project export and import round-trip', async ({ page }, info) => {
+  await open(page);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page
+      .getByRole('button', { name: /Export|Back up/ })
+      .first()
+      .click(),
+  ]);
+  const file = info.outputPath('project.json');
+  await download.saveAs(file);
+  expect(JSON.parse(readFileSync(file, 'utf8')).schemaVersion).toBe(1);
+  await page.getByRole('button', { name: 'Projects' }).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: 'Import file' }).click(),
+  ]);
+  await chooser.setFiles(file);
+  await expect(page.locator('.toast')).toContainText('Imported');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await expect(page.locator('.table.projects tbody tr')).toHaveCount(2);
+});
+
+test('share link opens a copy of the project', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page);
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await page.getByRole('button', { name: /Copy share link/ }).click();
+  await expect(page.locator('.toast')).toContainText('copied');
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  expect(url).toContain('#p=');
+  const other = await context.newPage();
+  await other.goto(url);
+  await expect(other.locator('.toast')).toContainText('Opened shared project');
+  await expect(other.locator('.wall')).toHaveCount(8);
+  expect(other.url()).not.toContain('#p=');
+});
+
+test('plan exports as a PNG image', async ({ page }) => {
+  await open(page);
+  await page.getByTitle('Export plan as an image').click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: 'PNG image' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/plan\.png$/);
+});
+
+test('changes survive a reload', async ({ page }) => {
+  await open(page);
+  await page.locator('.project-name').fill('Renamed project');
+  await page.locator('.project-name').press('Enter');
+  await expect(page.locator('.save-status')).toHaveText('Saved');
+  await page.reload();
+  await expect(page.locator('.project-name')).toHaveValue('Renamed project');
+});
+
+test('3D view renders without errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page);
+  await view(page, '3D');
+  await expect(page.locator('.scene-3d canvas')).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(errors).toEqual([]);
+});

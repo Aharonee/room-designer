@@ -302,6 +302,9 @@ function ClosetCard({ project, def, build }: { project: Project; def: ClosetDef;
       <Field label="Carcass">{matSelect('boardMaterial', boards)}</Field>
       <Field label="Fronts">{matSelect('frontMaterial', boards)}</Field>
       <Field label="Back">{matSelect('backMaterial', thin)}</Field>
+      <button className="link-btn" onClick={() => useUiStore.getState().set({ dialog: 'materials' })}>
+        Edit materials…
+      </button>
       <IssueList issues={general} okText={build.issues.length ? undefined : 'No problems found'} />
       {build.issues.some((i) => i.sectionId) && (
         <p className="muted small">

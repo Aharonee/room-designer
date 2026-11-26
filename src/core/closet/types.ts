@@ -42,7 +42,9 @@ export type HardwareId =
   | 'rod-support'
   | 'shelf-pin'
   | 'sliding-track'
-  | 'sliding-kit';
+  | 'sliding-kit'
+  | 'pull-out-basket'
+  | 'trouser-rack';
 
 export interface HardwareLine {
   id: HardwareId;

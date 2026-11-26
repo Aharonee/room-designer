@@ -35,6 +35,10 @@ const PATHS: Record<string, string> = {
   top: 'M12 3v12M7 10l5 5 5-5M4 20h16',
   orbit: 'M12 12m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 12a9 4 0 1 0 18 0 9 4 0 1 0-18 0',
   tag: 'M3 12V3h9l9 9-9 9zM7.5 7.5h0',
+  ruler: 'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
+  duplicate: 'M9 9h11v11H9zM5 15H4V4h11v1M14.5 12v5M12 14.5h5',
+  image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 8.5h0',
+  share: 'M8 12a3 3 0 1 1 0-.1M18 6a3 3 0 1 1 0-.1M18 18a3 3 0 1 1 0-.1M10.6 10.5l4.8-3M10.6 13.5l4.8 3',
   magnet: 'M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3z',
   expand: 'M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6',
 };

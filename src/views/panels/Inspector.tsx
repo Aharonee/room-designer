@@ -15,7 +15,9 @@ import {
   setFaceLength,
   setWallLength,
   splitWall,
+  translateNodes,
 } from '@/core/plan/ops';
+import { newId } from '@/core/id';
 import { formatArea, formatLength } from '@/core/units';
 import { buildCloset } from '@/core/closet/generate';
 import { formatMoney, hasAnyPrice, projectCost } from '@/core/pricing/cost';
@@ -39,6 +41,60 @@ export function deleteSelection() {
     }
   });
   select(null);
+}
+
+/** Copy the selected object and put the copy flush against its right side. */
+export function duplicateSelection() {
+  const ui = useUiStore.getState();
+  const sel = ui.selection;
+  if (sel?.kind !== 'instance') return;
+  const project = projectStore.get();
+  const inst = project.instances[sel.id];
+  const fp = inst && instanceFootprint(project, inst);
+  if (!inst || !fp) return;
+  const id = newId('i');
+  const c = Math.cos(inst.rotation);
+  const s = Math.sin(inst.rotation);
+  projectStore.update((d) => {
+    d.instances[id] = {
+      ...structuredClone(inst),
+      id,
+      x: Math.round(inst.x + c * fp.w),
+      y: Math.round(inst.y + s * fp.w),
+    };
+  });
+  ui.select({ kind: 'instance', id });
+}
+
+/** Arrow-key nudge of the selected object, corner, wall or opening. */
+export function nudgeSelection(dx: number, dy: number) {
+  const sel = useUiStore.getState().selection;
+  if (!sel) return;
+  projectStore.update((d) => {
+    if (sel.kind === 'instance') {
+      const i = d.instances[sel.id];
+      if (i) {
+        i.x += dx;
+        i.y += dy;
+      }
+    } else if (sel.kind === 'node') {
+      const n = d.plan.nodes[sel.id];
+      if (n) moveNode(d.plan, sel.id, { x: n.x + dx, y: n.y + dy });
+    } else if (sel.kind === 'wall') {
+      const w = d.plan.walls[sel.id];
+      if (w) translateNodes(d.plan, [w.a, w.b], { x: dx, y: dy });
+    } else if (sel.kind === 'feature') {
+      const w = d.plan.walls[sel.wallId];
+      const f = w?.features.find((x) => x.id === sel.id);
+      if (w && f) {
+        const a = d.plan.nodes[w.a]!;
+        const b = d.plan.nodes[w.b]!;
+        const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const along = (dx * (b.x - a.x) + dy * (b.y - a.y)) / L;
+        f.offset = clampOffset(d.plan, sel.wallId, f.offset + along, f.width);
+      }
+    }
+  });
 }
 
 export function rotateSelection(delta: number) {
@@ -452,6 +508,9 @@ function InstanceInspector({ id }: { id: string }) {
         </button>
         <button className="btn" title="Rotate right (E)" onClick={() => rotateSelection(Math.PI / 2)}>
           <Icon name="rotate" size={16} />
+        </button>
+        <button className="btn" title="Duplicate (Ctrl+D)" onClick={duplicateSelection}>
+          <Icon name="duplicate" size={16} />
         </button>
         <button className="btn" title="Resize width to fill the gap between walls/objects" onClick={fitToGap}>
           <Icon name="magnet" size={16} /> Fit to gap
