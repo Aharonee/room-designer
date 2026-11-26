@@ -9,6 +9,10 @@ A static web app for laying out rooms and designing closets, wardrobes and shelv
 - **Optional pricing:** prices for boards (per m²), edge banding, hardware and project extras. Nothing about prices appears until you enter one.
 - **Saving:** autosaves to IndexedDB. Projects export and import as `.closetplan.json`, single closet designs as `.closet.json`, and price lists separately. Each floor is its own project.
 
+| Plan | 3D | Closet designer |
+|---|---|---|
+| ![Plan](docs/plan.png) | ![3D](docs/3d.png) | ![Designer](docs/designer.png) |
+
 ## Quick start
 
 ```bash
