@@ -1,0 +1,107 @@
+/** Transient UI state (not part of the document, not undoable). Small preferences persist in localStorage. */
+import { create } from 'zustand';
+
+export type ViewId = 'plan' | '3d' | 'split' | 'closet';
+export type PlanToolId = 'select' | 'wall' | 'room' | 'niche' | 'door' | 'window' | 'recess' | 'place';
+export type CameraMode = 'orbit' | 'top' | 'walk';
+
+export type Selection =
+  | { kind: 'node'; id: string }
+  | { kind: 'wall'; id: string }
+  | { kind: 'feature'; wallId: string; id: string }
+  | { kind: 'instance'; id: string }
+  | { kind: 'room'; key: string }
+  | null;
+
+/** What the "place" tool drops into the plan. */
+export type Placing = { kind: 'closet'; defId: string } | { kind: 'furniture'; type: string } | null;
+
+export interface ToolOptions {
+  nicheWidth: number;
+  nicheDepth: number;
+  doorWidth: number;
+  windowWidth: number;
+  recessWidth: number;
+  recessDepth: number;
+  recessHeight: number;
+  recessSill: number;
+}
+
+interface Prefs {
+  view: ViewId;
+  showDims: boolean;
+  dollhouse: boolean;
+}
+
+interface UiState extends Prefs {
+  tool: PlanToolId;
+  selection: Selection;
+  placing: Placing;
+  toolOptions: ToolOptions;
+  cameraMode: CameraMode;
+  editingClosetId: string | null;
+  showFronts: boolean;
+  closetSelection: string | null;
+  dialog: null | 'projects' | 'pricing' | 'help';
+  toast: { message: string; level: 'info' | 'error' } | null;
+  set: (patch: Partial<UiState>) => void;
+  setTool: (tool: PlanToolId) => void;
+  select: (s: Selection) => void;
+  showToast: (message: string, level?: 'info' | 'error') => void;
+}
+
+const PREFS_KEY = 'closet-planner:prefs';
+function loadPrefs(): Partial<Prefs> {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
+  } catch {
+    return {};
+  }
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+export const useUiStore = create<UiState>()((set) => ({
+  view: 'plan',
+  showDims: true,
+  dollhouse: false,
+  ...loadPrefs(),
+  tool: 'select',
+  selection: null,
+  placing: null,
+  toolOptions: {
+    nicheWidth: 800,
+    nicheDepth: 300,
+    doorWidth: 800,
+    windowWidth: 1200,
+    recessWidth: 600,
+    recessDepth: 150,
+    recessHeight: 1000,
+    recessSill: 900,
+  },
+  cameraMode: 'orbit',
+  editingClosetId: null,
+  showFronts: true,
+  closetSelection: null,
+  dialog: null,
+  toast: null,
+  set: (patch) => set(patch),
+  setTool: (tool) => set({ tool, placing: tool === 'place' ? undefined : null }),
+  select: (selection) => set({ selection }),
+  showToast(message, level = 'info') {
+    clearTimeout(toastTimer);
+    set({ toast: { message, level } });
+    toastTimer = setTimeout(() => set({ toast: null }), 3500);
+  },
+}));
+
+useUiStore.subscribe((s) => {
+  try {
+    localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ view: s.view, showDims: s.showDims, dollhouse: s.dollhouse }),
+    );
+  } catch {
+    /* storage unavailable — preferences just won't persist */
+  }
+});

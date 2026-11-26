@@ -1,0 +1,119 @@
+import { useEffect, useState } from 'react';
+import { createEmptyProject } from '@/core/model/defaults';
+import { exportProject, importProjectFile, pickFile } from '@/store/io';
+import {
+  deleteStoredProject,
+  listProjects,
+  loadStoredProject,
+  saveProject,
+  type ProjectSummary,
+} from '@/store/persistence';
+import { useProjectStore } from '@/store/projectStore';
+import { useUiStore } from '@/store/uiStore';
+import { Dialog } from '@/ui/Dialog';
+import { Icon } from '@/ui/Icon';
+
+const ago = (t?: number) => {
+  if (!t) return 'never';
+  const d = (Date.now() - t) / 86_400_000;
+  if (d < 1 / 24) return 'just now';
+  if (d < 1) return `${Math.round(d * 24)} h ago`;
+  return `${Math.round(d)} days ago`;
+};
+
+export function ProjectsDialog() {
+  const current = useProjectStore((s) => s.project);
+  const [items, setItems] = useState<ProjectSummary[]>([]);
+  const ui = useUiStore();
+  const close = () => ui.set({ dialog: null });
+  const refresh = () => void listProjects().then(setItems);
+  useEffect(refresh, [current.id]);
+
+  const open = async (id: string) => {
+    await saveProject(useProjectStore.getState().project);
+    const p = await loadStoredProject(id);
+    if (p) {
+      useProjectStore.getState().load(p);
+      ui.set({ selection: null, editingClosetId: null, dialog: null });
+    }
+  };
+  const create = async () => {
+    await saveProject(useProjectStore.getState().project);
+    const p = createEmptyProject('New project');
+    await saveProject(p);
+    useProjectStore.getState().load(p);
+    ui.set({ selection: null, editingClosetId: null, dialog: null, view: 'plan', tool: 'room' });
+  };
+
+  return (
+    <Dialog title="Projects" onClose={close} wide>
+      <p className="muted small">
+        Projects are saved automatically in this browser. Browsers can clear site data (Safari does after 7
+        days without a visit), so export a backup file now and then. Each floor is its own project.
+      </p>
+      <div className="btn-row">
+        <button className="btn primary" onClick={() => void create()}>
+          <Icon name="plus" size={16} /> New project
+        </button>
+        <button className="btn" onClick={exportProject}>
+          <Icon name="download" size={16} /> Export current
+        </button>
+        <button
+          className="btn"
+          onClick={async () => {
+            const f = await pickFile();
+            if (!f) return;
+            try {
+              const p = await importProjectFile(f);
+              ui.set({ selection: null, editingClosetId: null, dialog: null });
+              ui.showToast(`Imported “${p.name}”`);
+            } catch (e) {
+              ui.showToast((e as Error).message, 'error');
+            }
+          }}
+        >
+          <Icon name="upload" size={16} /> Import file
+        </button>
+      </div>
+      <table className="table projects">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Modified</th>
+            <th>Last backup</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((p) => (
+            <tr key={p.id} className={p.id === current.id ? 'current' : ''}>
+              <td>{p.id === current.id ? <strong>{current.name} (open)</strong> : p.name}</td>
+              <td>{ago(p.modified)}</td>
+              <td>{ago(p.lastExported)}</td>
+              <td className="num">
+                {p.id !== current.id && (
+                  <>
+                    <button className="btn small" onClick={() => void open(p.id)}>
+                      Open
+                    </button>
+                    <button
+                      className="icon-btn"
+                      aria-label="Delete"
+                      onClick={async () => {
+                        if (!confirm(`Delete “${p.name}” from this browser? This cannot be undone.`)) return;
+                        await deleteStoredProject(p.id);
+                        refresh();
+                      }}
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Dialog>
+  );
+}
