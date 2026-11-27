@@ -27,7 +27,10 @@ export const drawersInsert: InsertType = {
     const fy1 = behindDoor
       ? box.y + box.h
       : box.y + box.h + (box.y + box.h >= carcass.y + carcass.h - 0.5 ? t : t / 2);
-    const fz = behindDoor ? frontZ - t - 25 : frontZ;
+    const INSET_GAP = 25; // free space between inset drawer fronts and the door
+    const fz = behindDoor ? frontZ - t - INSET_GAP : frontZ;
+    // Behind a door the handle has to stay clear of the closed door.
+    const handleOut = behindDoor ? INSET_GAP - 6 - 5 : 25;
     const fh = (fy1 - fy0) / n;
     const bodyDepth = Math.max(250, Math.floor((box.d - (behindDoor ? t + 35 : 10)) / 50) * 50);
     for (let i = 0; i < n; i++) {
@@ -76,8 +79,8 @@ export const drawersInsert: InsertType = {
         const hy = y0 + h / 2;
         solids.push({
           shape: 'cylinder' as const,
-          from: [hx - 64, hy, fz + t + 25] as [number, number, number],
-          to: [hx + 64, hy, fz + t + 25] as [number, number, number],
+          from: [hx - 64, hy, fz + t + handleOut] as [number, number, number],
+          to: [hx + 64, hy, fz + t + handleOut] as [number, number, number],
           radius: 6,
           color: '#9a9da1',
           tag: 'handle',

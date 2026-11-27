@@ -45,6 +45,21 @@ export interface ClosetBuild {
 }
 
 export const SLIDING_OVERLAP = 30;
+
+/**
+ * Vertical extent of a door handle: at a comfortable 1050 mm on tall doors, near the bottom
+ * edge of wall-cupboard doors, near the top edge of low doors, and always on the door.
+ */
+export function doorHandleSpan(y0: number, y1: number): [number, number] {
+  const h = y1 - y0;
+  const len = Math.max(40, Math.min(160, h - 80));
+  const margin = Math.min(100, (h - len) / 2);
+  let c = 1050;
+  if (y0 > 1200) c = y0 + margin + len / 2;
+  else if (y1 < 900) c = y1 - margin - len / 2;
+  c = Math.max(y0 + margin + len / 2, Math.min(y1 - margin - len / 2, c));
+  return [c - len / 2, c + len / 2];
+}
 const DOOR_GAP = 2;
 
 export function resolveSizes(sizes: SectionSize[], avail: number): { sizes: number[]; overflow: number } {
@@ -98,8 +113,10 @@ function computeCloset(def: ClosetDef, materials: Record<string, Material>): Clo
   const sections: Record<string, SectionLayout> = {};
   const dividers: DividerHandle[] = [];
   let pid = 0;
-  const addPanel = (p: Omit<Panel, 'id'>) => {
-    if (p.box.w > 0.5 && p.box.h > 0.5 && p.box.d > 0.5) panels.push({ ...p, id: `pn${pid++}` });
+  const addPanel = (p: Omit<Panel, 'id'>): string => {
+    const id = `pn${pid++}`;
+    if (p.box.w > 0.5 && p.box.h > 0.5 && p.box.d > 0.5) panels.push({ ...p, id });
+    return id;
   };
   const addHw = (id: HardwareId, qty: number) => hw.set(id, (hw.get(id) ?? 0) + qty);
 
@@ -147,14 +164,15 @@ function computeCloset(def: ClosetDef, materials: Record<string, Material>): Clo
   const layout = (s: Section, box: Box3, parentId: string | undefined, level: number, covered: boolean) => {
     const isLeaf = s.split === 'none' || s.children.length === 0;
     sections[s.id] = { id: s.id, box, parentId, leaf: isLeaf, level };
-    const hasDoor = hinged && s.door !== 'none';
-    if (hasDoor && covered) {
+    // A section already behind a door can't have its own door (it would sit inside the outer one).
+    if (hinged && s.door !== 'none' && covered) {
       issues.push({
         level: 'warning',
-        message: 'Door inside a section that already has a door',
+        message: 'Door ignored: this section is already behind a door',
         sectionId: s.id,
       });
     }
+    const hasDoor = hinged && s.door !== 'none' && !covered;
     const behind = covered || hasDoor || sliding;
     if (hasDoor) addDoors(s, box);
     if (isLeaf) {
@@ -254,7 +272,7 @@ function computeCloset(def: ClosetDef, materials: Record<string, Material>): Clo
     for (const l of leaves) {
       const w = l.x1 - l.x0;
       const h = y1 - y0;
-      addPanel({
+      const doorId = addPanel({
         name: 'Door',
         role: 'door',
         material: def.frontMaterial,
@@ -265,14 +283,15 @@ function computeCloset(def: ClosetDef, materials: Record<string, Material>): Clo
       addHw('hinge', hingesForDoorHeight(h));
       addHw('handle', 1);
       const hx = l.hinge === 'left' ? l.x1 - 40 : l.x0 + 40;
-      const hy = Math.min(y1 - 150, Math.max(y0 + 150, 1050));
+      const [hy0, hy1] = doorHandleSpan(y0, y1);
       solids.push({
         shape: 'cylinder',
-        from: [hx, hy - 80, D + ft + 25],
-        to: [hx, hy + 80, D + ft + 25],
+        from: [hx, hy0, D + ft + 25],
+        to: [hx, hy1, D + ft + 25],
         radius: 6,
         color: '#9a9da1',
         tag: 'door-handle',
+        attach: doorId,
       });
       clearance = Math.max(clearance, w);
       if (w > 600)

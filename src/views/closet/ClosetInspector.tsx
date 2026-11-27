@@ -2,6 +2,9 @@ import { useState } from 'react';
 import type { ClosetBuild } from '@/core/closet/generate';
 import { INSERT_TYPES, getInsertType } from '@/core/closet/inserts';
 import {
+  doorBlocker,
+  innerDoorCount,
+  setDoor,
   findSection,
   removeSection,
   setChildCount,
@@ -186,20 +189,7 @@ function SectionCard({ def, build, unit }: { def: ClosetDef; build: ClosetBuild;
           </button>
         </>
       )}
-      {def.frontStyle === 'hinged' && (
-        <Field label="Door">
-          <Segmented<DoorKind>
-            value={s.door}
-            onChange={(door) => upd((r) => void (findSection(r, s.id)!.section.door = door))}
-            options={[
-              { value: 'none', label: 'None' },
-              { value: 'left', label: 'Left', title: 'Hinged on the left' },
-              { value: 'right', label: 'Right', title: 'Hinged on the right' },
-              { value: 'pair', label: 'Pair' },
-            ]}
-          />
-        </Field>
-      )}
+      {def.frontStyle === 'hinged' && <DoorControl def={def} section={s} />}
       <IssueList issues={issues} />
       {parent && (
         <button
@@ -213,6 +203,53 @@ function SectionCard({ def, build, unit }: { def: ClosetDef; build: ClosetBuild;
         </button>
       )}
     </div>
+  );
+}
+
+/** Door picker that enforces one door per stack of sections. */
+function DoorControl({ def, section }: { def: ClosetDef; section: Section }) {
+  const { set, showToast } = useUiStore();
+  const blocker = doorBlocker(def.root, section.id);
+  if (blocker) {
+    return (
+      <Field label="Door">
+        <p className="muted small door-note">
+          Behind the door of an outer section.{' '}
+          <button className="link-btn" onClick={() => set({ closetSelection: blocker.id })}>
+            Select that section
+          </button>
+        </p>
+      </Field>
+    );
+  }
+  const inner = innerDoorCount(section);
+  const choose = (door: DoorKind) => {
+    let removed = 0;
+    updDef(def.id, (d) => {
+      removed = setDoor(d.root, section.id, door);
+    });
+    if (removed > 0) showToast(`Replaced ${removed} inner door${removed > 1 ? 's' : ''} with this one`);
+  };
+  return (
+    <Field
+      label="Door"
+      hint={
+        inner && section.door === 'none'
+          ? `Adding a door here replaces ${inner} door${inner > 1 ? 's' : ''} inside it`
+          : undefined
+      }
+    >
+      <Segmented<DoorKind>
+        value={section.door}
+        onChange={choose}
+        options={[
+          { value: 'none', label: 'None' },
+          { value: 'left', label: 'Left', title: 'Hinged on the left' },
+          { value: 'right', label: 'Right', title: 'Hinged on the right' },
+          { value: 'pair', label: 'Pair' },
+        ]}
+      />
+    </Field>
   );
 }
 

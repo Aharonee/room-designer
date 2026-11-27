@@ -48,34 +48,45 @@ export function SolidMesh({ s, color }: { s: Solid; color: string }) {
   );
 }
 
-function PanelMesh({ p, materials, open }: { p: Panel; materials: Record<string, Material>; open: number }) {
+function PanelMesh({
+  p,
+  materials,
+  open,
+  attached,
+}: {
+  p: Panel;
+  materials: Record<string, Material>;
+  open: number;
+  attached: Solid[];
+}) {
   const color = materials[p.material]?.color ?? '#dddddd';
   const { x, y, z, w, h, d } = p.box;
-  if (p.role === 'door' && p.hinge && open > 0) {
-    // Rotate around the hinge edge.
-    const hx = p.hinge === 'left' ? x : x + w;
-    const sign = p.hinge === 'left' ? -1 : 1;
-    return (
-      <group position={[hx, 0, z + d]} rotation={[0, sign * open * (Math.PI / 2) * 0.9, 0]}>
-        <mesh
-          geometry={unitBox}
-          material={colorMaterial(color, 0.6)}
-          position={[p.hinge === 'left' ? w / 2 : -w / 2, y + h / 2, -d / 2]}
-          scale={[w, h, d]}
-          castShadow
-        />
-      </group>
-    );
-  }
+  const isFront = p.role === 'door' || p.role === 'drawer-front';
+  const body = (
+    <>
+      <mesh
+        geometry={unitBox}
+        material={colorMaterial(color, isFront ? 0.6 : 0.8)}
+        position={[x + w / 2, y + h / 2, z + d / 2]}
+        scale={[w, h, d]}
+        castShadow
+        receiveShadow
+      />
+      {attached.map((s, i) => (
+        <SolidMesh key={i} s={s} color="#999" />
+      ))}
+    </>
+  );
+  if (p.role !== 'door' || !p.hinge || open <= 0) return body;
+  // Swing outward around the hinge edge on the door's front face; the door and everything
+  // attached to it (handles) keep closet coordinates inside the pivot group.
+  const hx = p.hinge === 'left' ? x : x + w;
+  const hz = z + d;
+  const sign = p.hinge === 'left' ? -1 : 1;
   return (
-    <mesh
-      geometry={unitBox}
-      material={colorMaterial(color, p.role === 'door' || p.role === 'drawer-front' ? 0.6 : 0.8)}
-      position={[x + w / 2, y + h / 2, z + d / 2]}
-      scale={[w, h, d]}
-      castShadow
-      receiveShadow
-    />
+    <group position={[hx, 0, hz]} rotation={[0, sign * open * (Math.PI / 2) * 0.95, 0]}>
+      <group position={[-hx, 0, -hz]}>{body}</group>
+    </group>
   );
 }
 
@@ -92,13 +103,28 @@ export function ClosetModel({
   openDoors?: number;
 }) {
   const panels = showFronts ? build.panels : build.panels.filter((p) => p.role !== 'door');
-  const solids = showFronts ? build.solids : build.solids.filter((s) => s.tag !== 'door-handle');
+  const visible = new Set(panels.map((p) => p.id));
+  // Solids attached to a panel are drawn with it (and hidden with it).
+  const byPanel = new Map<string, Solid[]>();
+  const loose: Solid[] = [];
+  for (const s of build.solids) {
+    if (s.attach) {
+      if (!visible.has(s.attach)) continue;
+      byPanel.set(s.attach, [...(byPanel.get(s.attach) ?? []), s]);
+    } else loose.push(s);
+  }
   return (
     <group>
       {panels.map((p) => (
-        <PanelMesh key={p.id} p={p} materials={materials} open={openDoors} />
+        <PanelMesh
+          key={p.id}
+          p={p}
+          materials={materials}
+          open={openDoors}
+          attached={byPanel.get(p.id) ?? []}
+        />
       ))}
-      {solids.map((s, i) => (
+      {loose.map((s, i) => (
         <SolidMesh key={i} s={s} color="#999" />
       ))}
     </group>

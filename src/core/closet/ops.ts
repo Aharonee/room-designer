@@ -81,6 +81,64 @@ export function removeSection(root: Section, id: string): void {
       door: f.parent.door !== 'none' ? f.parent.door : only.door,
     });
   }
+  normalizeDoors(root);
+}
+
+/** The nearest ancestor of `id` that has a door, if any (its door covers this section). */
+export function doorBlocker(root: Section, id: string): Section | null {
+  const path: Section[] = [];
+  const find = (s: Section): boolean => {
+    if (s.id === id) return true;
+    path.push(s);
+    for (const c of s.children) if (find(c.section)) return true;
+    path.pop();
+    return false;
+  };
+  if (!find(root)) return null;
+  for (let i = path.length - 1; i >= 0; i--) if (path[i]!.door !== 'none') return path[i]!;
+  return null;
+}
+
+/** Number of doors on sections nested inside `s`. */
+export function innerDoorCount(s: Section): number {
+  let n = 0;
+  for (const c of s.children)
+    walkSections(c.section, (x) => {
+      if (x.door !== 'none') n++;
+    });
+  return n;
+}
+
+/**
+ * Sets a section's door while keeping one door per stack: a section behind another door can't
+ * get one, and giving a section a door removes the doors inside it. Returns how many inner doors
+ * were removed, or -1 when refused.
+ */
+export function setDoor(root: Section, id: string, door: DoorKind): number {
+  const f = findSection(root, id);
+  if (!f) return -1;
+  if (door !== 'none' && doorBlocker(root, id)) return -1;
+  let removed = 0;
+  if (door !== 'none') {
+    for (const c of f.section.children)
+      walkSections(c.section, (x) => {
+        if (x.door !== 'none') {
+          x.door = 'none';
+          removed++;
+        }
+      });
+  }
+  f.section.door = door;
+  return removed;
+}
+
+/** Remove doors nested inside other doors (e.g. after sections were merged). */
+export function normalizeDoors(root: Section): void {
+  const rec = (s: Section, covered: boolean) => {
+    if (covered) s.door = 'none';
+    s.children.forEach((c) => rec(c.section, covered || s.door !== 'none'));
+  };
+  rec(root, false);
 }
 
 export function setInsert(root: Section, id: string, type: string): void {
