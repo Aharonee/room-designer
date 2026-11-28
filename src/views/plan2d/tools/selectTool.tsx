@@ -13,7 +13,8 @@ type Drag =
   | { kind: 'node'; id: string; start: Vec2; moved: boolean; snapNode?: string }
   | { kind: 'wall'; id: string; start: Vec2; a: Vec2; b: Vec2; moved: boolean }
   | { kind: 'feature'; wallId: string; id: string; start: Vec2; offset: number; moved: boolean }
-  | { kind: 'instance'; id: string; start: Vec2; pos: Vec2; rotation: number; moved: boolean };
+  | { kind: 'instance'; id: string; start: Vec2; pos: Vec2; rotation: number; moved: boolean }
+  | { kind: 'underlay'; start: Vec2; pos: Vec2; moved: boolean };
 
 const useSelectState = create<{ drag: Drag | null; guides: [Vec2, Vec2][] }>(() => ({
   drag: null,
@@ -87,6 +88,15 @@ export const selectTool: PlanTool = {
       case 'label':
         ctx.editLabel(hit.wallId!, hit.side ?? 'center');
         break;
+      case 'underlay': {
+        ui.select(null);
+        const u = p.underlay;
+        if (u)
+          useSelectState.setState({
+            drag: { kind: 'underlay', start: point, pos: { x: u.x, y: u.y }, moved: false },
+          });
+        break;
+      }
       case 'room':
         ui.select({ kind: 'room', key: hit.id! });
         ctx.startPan();
@@ -170,6 +180,13 @@ export const selectTool: PlanTool = {
         });
         break;
       }
+      case 'underlay':
+        projectStore.update((d) => {
+          if (!d.underlay) return;
+          d.underlay.x = Math.round(drag.pos.x + delta.x);
+          d.underlay.y = Math.round(drag.pos.y + delta.y);
+        });
+        break;
     }
   },
 

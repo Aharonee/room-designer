@@ -1270,3 +1270,51 @@ input[type='color'] {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Trace image ---------- */
+.underlay image {
+  mix-blend-mode: multiply;
+}
+.tool-select .underlay image[data-hit] {
+  cursor: move;
+}
+.tool-calibrate .plan-svg {
+  cursor: crosshair;
+}
+.underlay-panel .check {
+  margin: 0;
+}
+.underlay-panel .underlay-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.underlay-panel .btn.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.underlay-opacity {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.underlay-opacity input {
+  width: 90px;
+}
+.tool-btn.has-dot {
+  position: relative;
+}
+.tool-btn.has-dot::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e0559b;
+}

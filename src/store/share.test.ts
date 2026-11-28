@@ -13,6 +13,24 @@ describe('share links', () => {
     expect(back.plan).toEqual(p.plan);
     expect(back.closets).toEqual(p.closets);
   });
+  it('leaves the trace image out of the link', async () => {
+    const p = createSampleProject();
+    p.underlay = {
+      src: 'data:image/png;base64,' + 'A'.repeat(5000),
+      name: 'plan.png',
+      width: 100,
+      height: 100,
+      x: 0,
+      y: 0,
+      mmPerPx: 10,
+      opacity: 0.5,
+      visible: true,
+      locked: true,
+    };
+    const back = await decodeProject(await encodeProject(p));
+    expect(back.underlay).toBeUndefined();
+    expect(back.plan).toEqual(p.plan);
+  });
   it('rejects corrupted data', async () => {
     await expect(decodeProject('not-valid-data')).rejects.toThrow();
   });

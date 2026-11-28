@@ -147,6 +147,30 @@ export const PricingSchema = z.object({
   extras: z.array(z.object({ id, label: z.string(), amount: num })),
 });
 
+// ---------- Trace image ----------
+
+/**
+ * A scanned or photographed floor plan drawn under the 2D plan for tracing walls over it.
+ * Optional, and never part of the 3D scene, exports or share links.
+ */
+export const UnderlaySchema = z.object({
+  /** The image as a data URL (kept in the project so it travels with exported files). */
+  src: z.string().min(1),
+  name: z.string(),
+  /** Image size in pixels. */
+  width: num.positive(),
+  height: num.positive(),
+  /** Plan position (mm) of the image's top-left corner. */
+  x: num,
+  y: num,
+  /** Plan millimetres per image pixel. */
+  mmPerPx: num.positive(),
+  opacity: num.min(0).max(1),
+  visible: z.boolean(),
+  /** When unlocked, the select tool drags the image. */
+  locked: z.boolean(),
+});
+
 // ---------- Project ----------
 
 export const SettingsSchema = z.object({
@@ -169,6 +193,7 @@ export const ProjectSchema = z.object({
   closets: z.record(id, ClosetDefSchema),
   instances: z.record(id, InstanceSchema),
   pricing: PricingSchema.optional(),
+  underlay: UnderlaySchema.optional(),
 });
 
 export type PlanNode = z.infer<typeof PlanNodeSchema>;
@@ -184,5 +209,6 @@ export type ClosetInstance = z.infer<typeof ClosetInstanceSchema>;
 export type FurnitureInstance = z.infer<typeof FurnitureInstanceSchema>;
 export type Instance = z.infer<typeof InstanceSchema>;
 export type Pricing = z.infer<typeof PricingSchema>;
+export type Underlay = z.infer<typeof UnderlaySchema>;
 export type Settings = z.infer<typeof SettingsSchema>;
 export type Project = z.infer<typeof ProjectSchema>;

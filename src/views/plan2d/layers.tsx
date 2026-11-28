@@ -5,7 +5,7 @@ import { clearanceCorners, instanceFootprint } from '@/core/placement/footprint'
 import { getFurnitureType } from '@/core/furniture/catalog';
 import { resolveParams } from '@/core/params';
 import { add, mid, scale, type Vec2 } from '@/core/math/vec';
-import type { Instance, Project, WallFeature } from '@/core/model/schema';
+import type { Instance, Project, Underlay, WallFeature } from '@/core/model/schema';
 import { faceLength, type PlanGeometry, type WallGeom } from '@/core/plan/geometry';
 import { formatArea, formatLength } from '@/core/units';
 import type { Selection } from '@/store/uiStore';
@@ -34,6 +34,32 @@ export const RoomsLayer = memo(function RoomsLayer({
           />
         );
       })}
+    </g>
+  );
+});
+
+/** The trace image. Multiplied onto the plan so its white paper doesn't hide the rooms. */
+export const UnderlayLayer = memo(function UnderlayLayer({
+  underlay: u,
+  interactive,
+}: {
+  underlay: Underlay | undefined;
+  interactive: boolean;
+}) {
+  if (!u?.visible) return null;
+  return (
+    <g className="underlay" data-export="skip">
+      <image
+        href={u.src}
+        x={u.x}
+        y={u.y}
+        width={u.width * u.mmPerPx}
+        height={u.height * u.mmPerPx}
+        opacity={u.opacity}
+        preserveAspectRatio="none"
+        pointerEvents={interactive ? 'all' : 'none'}
+        data-hit={interactive ? 'underlay' : undefined}
+      />
     </g>
   );
 });

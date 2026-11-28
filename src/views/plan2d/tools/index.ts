@@ -1,6 +1,7 @@
 /** Plan tool registry. Add a tool by creating a file in this folder and listing it here. */
 import type { PlanToolId } from '@/store/uiStore';
 import { doorTool, nicheTool, recessTool, windowTool } from './featureTools';
+import { calibrateTool } from './calibrateTool';
 import { measureTool } from './measureTool';
 import { placeTool } from './placeTool';
 import { roomTool } from './roomTool';
@@ -21,5 +22,5 @@ export const TOOLBAR: PlanTool[] = [
 ];
 
 export const TOOLS: Record<PlanToolId, PlanTool> = Object.fromEntries(
-  [...TOOLBAR, placeTool].map((t) => [t.id, t]),
+  [...TOOLBAR, placeTool, calibrateTool].map((t) => [t.id, t]),
 ) as Record<PlanToolId, PlanTool>;
