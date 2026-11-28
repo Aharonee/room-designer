@@ -7,6 +7,7 @@ const SHORTCUTS: [string, string][] = [
   ['R', 'Rectangle room'],
   ['N', 'Niche (alcove)'],
   ['D / O / E', 'Door / window / recess'],
+  ['C', 'Lowered ceiling area'],
   ['M', 'Measure'],
   ['Q / E', 'Rotate selected object (or the one being placed)'],
   ['Ctrl+D', 'Duplicate selected object'],
@@ -32,7 +33,9 @@ export function HelpDialog() {
           exact value (e.g. <code>3.4m</code>, <code>340cm</code>, <code>3000+400</code>).
         </li>
         <li>
-          <strong>Shape it</strong>: drag walls and corners, add niches, doors, windows and recesses.
+          <strong>Shape it</strong>: drag walls and corners, add niches, doors (hinged, pocket, sliding or
+          barn), windows and recesses. Set a room's ceiling height by clicking the room, and draw lowered
+          ceilings (bulkheads) with the ceiling tool.
         </li>
         <li>
           <strong>Design closets</strong> in the Closet designer: split sections into columns and rows, add

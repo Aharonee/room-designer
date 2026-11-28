@@ -7,7 +7,7 @@ import type { Instance, Project } from '@/core/model/schema';
 import { usePlanGeometry, useProject } from '@/store/hooks';
 import { useUiStore, type CameraMode } from '@/store/uiStore';
 import { Icon } from '@/ui/Icon';
-import { buildFloors, buildWalls, colorMaterial } from './builders';
+import { buildCeilingZones, buildFloors, buildWalls, colorMaterial } from './builders';
 import { ClosetModel, FurnitureModel } from './models';
 
 const MM = 0.001;
@@ -19,6 +19,14 @@ const glassMaterial = new THREE.MeshStandardMaterial({
   roughness: 0.1,
 });
 const floorMaterial = new THREE.MeshStandardMaterial({ color: '#cdb497', roughness: 0.85 });
+/** Lowered ceilings, see-through so the room below stays visible from above. */
+const bulkheadMaterial = new THREE.MeshStandardMaterial({
+  color: '#ece6f5',
+  transparent: true,
+  opacity: 0.55,
+  roughness: 0.9,
+  depthWrite: false,
+});
 const hiddenMaterial = new THREE.MeshBasicMaterial({ visible: false });
 
 function planBounds(project: Project) {
@@ -59,7 +67,11 @@ function InstanceObject({
         <FurnitureModel inst={inst} />
       ) : null}
       {selected && (
-        <mesh material={hiddenMaterial} position={[0, fp.h / 2, 0]} scale={[fp.w + 10, fp.h + 10, fp.d + 10]}>
+        <mesh
+          material={hiddenMaterial}
+          position={[0, (fp.bottom + fp.h) / 2, 0]}
+          scale={[fp.w + 10, fp.h - fp.bottom + 10, fp.d + 10]}
+        >
           <boxGeometry />
           <Edges color="#3b6fd8" lineWidth={2} />
         </mesh>
@@ -78,6 +90,11 @@ function RoomContents() {
     [project.plan, geom, dollhouse],
   );
   const floors = useMemo(() => buildFloors(geom), [geom]);
+  const bulkheads = useMemo(
+    () => (dollhouse ? null : buildCeilingZones(project.plan, geom)),
+    [project.plan, geom, dollhouse],
+  );
+  useEffect(() => () => bulkheads?.dispose(), [bulkheads]);
   useEffect(
     () => () => {
       walls.walls?.dispose();
@@ -91,6 +108,7 @@ function RoomContents() {
       {walls.walls && <mesh geometry={walls.walls} material={wallMaterial} castShadow receiveShadow />}
       {walls.glass && <mesh geometry={walls.glass} material={glassMaterial} />}
       {floors && <mesh geometry={floors} material={floorMaterial} receiveShadow />}
+      {bulkheads && <mesh geometry={bulkheads} material={bulkheadMaterial} />}
       {Object.values(project.instances).map((inst) => (
         <InstanceObject
           key={inst.id}

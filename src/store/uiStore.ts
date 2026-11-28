@@ -1,9 +1,20 @@
 /** Transient UI state (not part of the document, not undoable). Small preferences persist in localStorage. */
 import { create } from 'zustand';
+import type { DoorOperation } from '@/core/model/schema';
 
 export type ViewId = 'plan' | '3d' | 'split' | 'closet';
 export type PlanToolId =
-  'select' | 'wall' | 'room' | 'niche' | 'door' | 'window' | 'recess' | 'measure' | 'place' | 'calibrate';
+  | 'select'
+  | 'wall'
+  | 'room'
+  | 'niche'
+  | 'door'
+  | 'window'
+  | 'recess'
+  | 'measure'
+  | 'place'
+  | 'calibrate'
+  | 'ceiling';
 export type CameraMode = 'orbit' | 'top' | 'walk';
 
 export type Selection =
@@ -12,6 +23,7 @@ export type Selection =
   | { kind: 'feature'; wallId: string; id: string }
   | { kind: 'instance'; id: string }
   | { kind: 'room'; key: string }
+  | { kind: 'ceiling'; id: string }
   | null;
 
 /** What the "place" tool drops into the plan. */
@@ -26,7 +38,14 @@ export interface ToolOptions {
   recessDepth: number;
   recessHeight: number;
   recessSill: number;
+  ceilingHeight: number;
+  doorOperation: DoorOperation;
 }
+
+/** Tool options that are lengths (edited with length inputs). */
+export type LengthToolOption = {
+  [K in keyof ToolOptions]: ToolOptions[K] extends number ? K : never;
+}[keyof ToolOptions];
 
 interface Prefs {
   view: ViewId;
@@ -79,6 +98,8 @@ export const useUiStore = create<UiState>()((set) => ({
     recessDepth: 150,
     recessHeight: 1000,
     recessSill: 900,
+    ceilingHeight: 2300,
+    doorOperation: 'hinged',
   },
   cameraMode: 'orbit',
   editingClosetId: null,

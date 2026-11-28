@@ -183,3 +183,65 @@ test('trace image: import, set scale from a known length, lock', async ({ page }
   await page.getByRole('checkbox', { name: 'Lock' }).check();
   await expect(img).not.toHaveAttribute('data-hit');
 });
+
+test('lowered ceiling: draw an area and the wardrobe under it no longer fits', async ({ page }) => {
+  await open(page);
+  // The sample wardrobe stands in the niche at the top of the room. Draw a low area over it.
+  const closet = (await page.locator('.instance.closet [data-hit=instance]').boundingBox())!;
+  await page.getByRole('button', { name: 'Lowered ceiling area (C)' }).click();
+  await page.locator('.tool-options .length-input input').fill('200');
+  await page.locator('.tool-options .length-input input').press('Enter');
+  await page.mouse.move(closet.x - 20, closet.y - 20);
+  await page.mouse.down();
+  await page.mouse.move(closet.x + closet.width + 20, closet.y + closet.height + 60, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('.ceiling-label')).toHaveText(/Lowered ceiling · 200 cm/);
+  await expect(page.locator('.inspector h3')).toHaveText('Lowered ceiling');
+  await page.locator('.instance.closet [data-hit=instance]').click({ force: true });
+  await expect(page.locator('.inspector .issue.error')).toContainText(
+    'lowered ceiling “Lowered ceiling” (2000 mm)',
+  );
+});
+
+test('room ceiling height can be set', async ({ page }) => {
+  await open(page);
+  await page
+    .locator('.room')
+    .first()
+    .click({ force: true, position: { x: 200, y: 200 } });
+  const field = page.getByRole('group', { name: 'Ceiling height' }).locator('input');
+  await expect(field).toHaveValue('250');
+  await field.fill('245');
+  await field.press('Enter');
+  await expect(field).toHaveValue('245');
+});
+
+test('sliding doors: add a pocket door and switch it to a barn door', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Door (D)' }).click();
+  await page.getByRole('group', { name: 'Type' }).locator('select').selectOption('pocket');
+  // Click the middle of the room's left wall from inside.
+  const wall = (await page.locator('.wall').nth(3).boundingBox())!;
+  await page.mouse.move(wall.x + wall.width / 2 + 3, wall.y + wall.height / 2);
+  await page.mouse.click(wall.x + wall.width / 2 + 3, wall.y + wall.height / 2);
+  await expect(page.locator('.feature.door.pocket')).toHaveCount(1);
+  await expect(page.locator('.inspector h3')).toHaveText('Pocket door');
+  await page
+    .locator('.inspector')
+    .getByRole('group', { name: 'Type' })
+    .locator('select')
+    .selectOption('barn');
+  await expect(page.locator('.feature.door.barn')).toHaveCount(1);
+  await expect(page.locator('.inspector').getByRole('button', { name: 'Other wall face' })).toBeVisible();
+});
+
+test('appliances: place a refrigerator from the library', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.sidebar h4', { hasText: 'Appliances' })).toBeVisible();
+  const before = await page.locator('.instance.furniture').count();
+  await page.getByRole('button', { name: 'Refrigerator' }).click();
+  const box = (await page.locator('.plan-svg').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 40);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 40);
+  await expect(page.locator('.instance.furniture')).toHaveCount(before + 1);
+});

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { add, dot, polygonArea, scale, sub, type Vec2 } from '@/core/math/vec';
 import type { Plan } from '@/core/model/schema';
+import { ceilingAboveZone } from '@/core/plan/ceilings';
 import type { PlanGeometry, WallGeom } from '@/core/plan/geometry';
 
 /** Vertical prism over a 2D polygon, from y0 to y1, with outward-facing triangles. */
@@ -90,8 +91,11 @@ export function buildWalls(plan: Plan, geom: PlanGeometry, maxHeight = Infinity)
       band(cursor, f.offset, 0, H);
       const s0 = f.offset;
       const s1 = f.offset + f.width;
-      if (f.type === 'door') band(s0, s1, f.height, H);
-      else if (f.type === 'window') {
+      if (f.type === 'door') {
+        band(s0, s1, f.height, H);
+        // Glazed sliding (patio) doors show their glass; other doors are drawn open.
+        if (f.operation === 'sliding') push(prism(rect(g, s0, s1, -4, 4), 0, Math.min(H, f.height)), glass);
+      } else if (f.type === 'window') {
         band(s0, s1, 0, f.sill);
         band(s0, s1, f.sill + f.height, H);
         if (f.sill < H) push(prism(rect(g, s0, s1, -4, 4), f.sill, Math.min(H, f.sill + f.height)), glass);
@@ -118,6 +122,16 @@ export function buildWalls(plan: Plan, geom: PlanGeometry, maxHeight = Infinity)
 function rect(g: WallGeom, s0: number, s1: number, v0: number, v1: number): Vec2[] {
   const at = (s: number, v: number) => add(add(g.a, scale(g.dir, s)), scale(g.normal, v));
   return [at(s0, v0), at(s1, v0), at(s1, v1), at(s0, v1)];
+}
+
+/** Bulkheads: the part of each lowered-ceiling zone between its height and the ceiling above. */
+export function buildCeilingZones(plan: Plan, geom: PlanGeometry): THREE.BufferGeometry | null {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const z of Object.values(plan.ceilings ?? {})) {
+    const g = prism(z.points, z.height, ceilingAboveZone(plan, geom, z));
+    if (g) parts.push(g);
+  }
+  return parts.length ? mergeGeometries(parts) : null;
 }
 
 export function buildFloors(geom: PlanGeometry): THREE.BufferGeometry | null {

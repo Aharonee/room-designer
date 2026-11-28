@@ -4,10 +4,12 @@
 
 A static web app for laying out rooms and designing closets, wardrobes and shelving, then placing them in the room and checking the result in 3D. It runs entirely in the browser: no server or account, and the data stays on your device.
 
-- **2D plan:** draw walls or rectangular rooms, drag corners and walls, and add full-height niches, partial recesses, doors and windows. Every wall shows its inside length; click a length and type a value (`3.4m`, `340cm`, `3000+400`).
+- **2D plan:** draw walls or rectangular rooms, drag corners and walls, and add full-height niches, partial recesses, doors and windows. Doors can be hinged, pocket (slides into the wall), sliding (two glass panels, e.g. a balcony door) or barn (slides along one face).
+- **Ceilings:** each room has a ceiling height (its lowest wall unless you set one), and you can draw lowered-ceiling areas such as a corridor bulkhead. Anything placed under any part of a lowered area must fit below it. Every wall shows its inside length; click a length and type a value (`3.4m`, `340cm`, `3000+400`).
 - **Trace a floor plan:** import a PNG/JPG of an architect's drawing under the plan (image button in the plan toolbar), set its scale by dragging along a length you know and typing it, line it up, lock it, and draw walls over it. The image is saved in the project and in exported files, but is left out of share links and image exports.
 - **Closet designer:** split a carcass into columns and rows, fill sections with shelves, hanging rails, drawers, shoe shelves, pull-out baskets or a trouser rack, and choose hinged, sliding or no doors. You get a live front view with dimensions, a 3D preview, design checks (sections with warnings are outlined), a cut list / hardware list with CSV export, and a materials editor for your own boards and colours.
-- **Placement:** closets and furniture snap to walls, corners and each other. Fit checks catch overlaps, items taller than the ceiling, blocked doors and too little room to open doors or drawers. **Fit to gap** resizes a closet to fill a niche.
+- **Furniture and appliances:** beds, sofas, tables and more, plus a refrigerator, washing machine, dryer, dishwasher, cooker, microwave, wall-mounted TV and air conditioner. Wall-mounted and stacked items have a height above the floor, so a TV over a TV stand or a dryer on a washer is not an overlap.
+- **Placement:** closets and furniture snap to walls, corners and each other. Fit checks catch overlaps, items taller than the ceiling (including lowered areas), blocked door swings, a blocked barn-door track and too little room to open doors or drawers. **Fit to gap** resizes a closet to fill a niche.
 - **Tools:** measure tool (snaps to corners and wall faces), duplicate (Ctrl+D), arrow-key nudging, and PNG/SVG export of the plan and of closet front views.
 - **3D view:** orbit, top-down and walk-through cameras, plus a cut-away "dollhouse" mode.
 - **Optional pricing:** prices for boards (per m²), edge banding, hardware and project extras. Nothing about prices appears until you enter one.
@@ -77,14 +79,14 @@ Rules (enforced by ESLint):
 | To add…                                 | Do this                                                                                                                                                                                                                                 |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A closet insert (e.g. trouser pull-out) | Create `src/core/closet/inserts/<name>.ts` exporting an `InsertType` (params + `build()` returning panels, solids, hardware and issues) and add it to `inserts/index.ts`. The designer's settings panel is generated from its `params`. |
-| A furniture piece                       | Add a `FurnitureType` to `src/core/furniture/catalog.ts`. Its 2D outline and 3D model both come from `build()`.                                                                                                                         |
+| A furniture piece or appliance          | Add a `FurnitureType` to `src/core/furniture/catalog.ts` (appliances: `appliances.ts`). Its 2D outline and 3D model both come from `build()`; an `elevation` param raises it off the floor.                                             |
 | A plan tool                             | Create `src/views/plan2d/tools/<name>Tool.tsx` implementing `PlanTool` and list it in `tools/index.ts`.                                                                                                                                 |
 | A closet template                       | Add it to `src/core/closet/templates.ts`.                                                                                                                                                                                               |
 | A field in the data model               | Change the zod schema, bump `SCHEMA_VERSION`, and add a step to `core/model/migrations.ts` so older exports keep importing.                                                                                                             |
 
 ## Keyboard shortcuts
 
-`V` select · `W` walls (Shift = 90°, Alt = no snap) · `R` rectangle room · `N` niche · `D` door · `O` window · `E` recess · `M` measure · `Q`/`E` rotate the selected object · `Ctrl+D` duplicate · arrows nudge (Shift = 100 mm) · `Delete` · `Esc` · `Ctrl+Z` / `Ctrl+Shift+Z` · `1`–`4` switch views · Space-drag or middle-drag to pan · scroll wheel to zoom.
+`V` select · `W` walls (Shift = 90°, Alt = no snap) · `R` rectangle room · `N` niche · `D` door · `O` window · `E` recess · `C` lowered ceiling · `M` measure · `Q`/`E` rotate the selected object · `Ctrl+D` duplicate · arrows nudge (Shift = 100 mm) · `Delete` · `Esc` · `Ctrl+Z` / `Ctrl+Shift+Z` · `1`–`4` switch views · Space-drag or middle-drag to pan · scroll wheel to zoom.
 
 ## Roadmap
 

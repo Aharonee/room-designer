@@ -100,6 +100,31 @@ export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
   return inside;
 }
 
+/** True when segments ab and cd cross at a point strictly inside both. */
+export function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const d1 = cross(sub(b, a), sub(c, a));
+  const d2 = cross(sub(b, a), sub(d, a));
+  const d3 = cross(sub(d, c), sub(a, c));
+  const d4 = cross(sub(d, c), sub(b, c));
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/**
+ * Overlap test for simple polygons that may be concave (e.g. an L-shaped room).
+ * Polygons that only touch along an edge do not count.
+ */
+export function polygonsOverlap(a: Vec2[], b: Vec2[]): boolean {
+  for (let i = 0; i < a.length; i++)
+    for (let j = 0; j < b.length; j++)
+      if (segmentsCross(a[i]!, a[(i + 1) % a.length]!, b[j]!, b[(j + 1) % b.length]!)) return true;
+  // No edges cross: one is inside the other, or they are apart. Test a point just inside each.
+  const inner = (p: Vec2[]) => {
+    const c = polygonCentroid(p);
+    return pointInPolygon(c, p) ? c : mid(p[0]!, mid(p[1]!, p[2]!));
+  };
+  return pointInPolygon(inner(a), b) || pointInPolygon(inner(b), a);
+}
+
 /** Separating-axis test for two convex polygons. Touching edges do not count as overlap. */
 export function convexOverlap(a: Vec2[], b: Vec2[], eps = 0.5): boolean {
   for (const poly of [a, b]) {

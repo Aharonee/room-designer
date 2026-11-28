@@ -15,6 +15,7 @@ import {
   InstancesLayer,
   NodesLayer,
   RoomLabelsLayer,
+  CeilingsLayer,
   RoomsLayer,
   UnderlayLayer,
   WallsLayer,
@@ -36,7 +37,13 @@ function readHit(target: EventTarget | null): Hit {
   const el = (target as Element | null)?.closest?.('[data-hit]') as HTMLElement | SVGElement | null;
   if (!el) return { kind: 'none' };
   const ds = (el as HTMLElement).dataset;
-  return { kind: ds.hit as Hit['kind'], id: ds.id, wallId: ds.wall, side: ds.side as Hit['side'] };
+  return {
+    kind: ds.hit as Hit['kind'],
+    id: ds.id,
+    wallId: ds.wall,
+    side: ds.side as Hit['side'],
+    index: ds.index === undefined ? undefined : Number(ds.index),
+  };
 }
 
 export function PlanView() {
@@ -249,6 +256,22 @@ export function PlanView() {
           <pattern id="grid-minor" width={grid} height={grid} patternUnits="userSpaceOnUse">
             <path d={`M ${grid} 0 L 0 0 0 ${grid}`} className="grid-minor" strokeWidth={px} />
           </pattern>
+          <pattern
+            id="ceiling-hatch"
+            width={150}
+            height={150}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line
+              x1={0}
+              y1={0}
+              x2={0}
+              y2={150}
+              className="ceiling-hatch-line"
+              strokeWidth={Math.max(6, px)}
+            />
+          </pattern>
           <pattern id="grid-major" width={1000} height={1000} patternUnits="userSpaceOnUse">
             {minorVisible && <rect width={1000} height={1000} fill="url(#grid-minor)" />}
             <path d="M 1000 0 L 0 0 0 1000" className="grid-major" strokeWidth={px} />
@@ -263,6 +286,13 @@ export function PlanView() {
           />
           <WallsLayer project={project} geom={geom} selection={selection} px={px} />
           <InstancesLayer project={project} geom={geom} selection={selection} px={px} />
+          <CeilingsLayer
+            plan={project.plan}
+            selection={selection}
+            unit={project.settings.unit}
+            px={px}
+            interactive={toolId === 'select'}
+          />
           <RoomLabelsLayer geom={geom} px={px} />
           {showDims && <DimensionsLayer geom={geom} unit={project.settings.unit} px={px} />}
           <g data-export="skip">

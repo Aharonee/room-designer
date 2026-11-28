@@ -9,7 +9,7 @@ import type { Solid } from '../solids';
 export interface FurnitureType {
   id: string;
   label: string;
-  category: 'Bedroom' | 'Living' | 'Dining' | 'Office' | 'Decor';
+  category: 'Bedroom' | 'Living' | 'Dining' | 'Office' | 'Decor' | 'Appliances';
   color: string;
   params: ParamDef[];
   build(p: ParamValues, color: string): Solid[];

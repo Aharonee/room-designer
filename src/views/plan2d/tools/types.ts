@@ -4,10 +4,22 @@ import type { PlanToolId } from '@/store/uiStore';
 
 /** What was under the pointer on pointer-down (read from `data-hit` attributes in the SVG). */
 export interface Hit {
-  kind: 'node' | 'wall' | 'feature' | 'instance' | 'label' | 'room' | 'underlay' | 'none';
+  kind:
+    | 'node'
+    | 'wall'
+    | 'feature'
+    | 'instance'
+    | 'label'
+    | 'room'
+    | 'underlay'
+    | 'ceiling'
+    | 'ceiling-corner'
+    | 'none';
   id?: string;
   wallId?: string;
   side?: 'left' | 'right';
+  /** Corner index (ceiling-corner hits). */
+  index?: number;
 }
 
 export interface ToolContext {

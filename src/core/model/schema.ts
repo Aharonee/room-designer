@@ -25,6 +25,13 @@ export const DoorSchema = z.object({
   hinge: z.enum(['start', 'end']),
   /** Which side of the wall the door swings into (relative to the wall's a→b direction). */
   swing: z.enum(['left', 'right']),
+  /**
+   * How the door opens (missing = hinged). `pocket` slides into the wall, `sliding` is a
+   * two-panel slider in the wall's track (e.g. a balcony door), `barn` slides along one face.
+   * For pocket and barn doors `hinge` is the end the leaf slides toward and, for barn doors,
+   * `swing` is the face it hangs on.
+   */
+  operation: z.enum(['hinged', 'pocket', 'sliding', 'barn']).optional(),
 });
 export const WindowSchema = z.object({
   id,
@@ -55,11 +62,28 @@ export const WallSchema = z.object({
   features: z.array(WallFeatureSchema),
 });
 
+/** An area with a lower ceiling than its room, e.g. a bulkhead over a corridor. */
+export const CeilingZoneSchema = z.object({
+  name: z.string(),
+  /** Outline in plan mm, in order. */
+  points: z.array(PlanNodeSchema).min(3),
+  height: num.positive(),
+});
+
 export const PlanSchema = z.object({
   nodes: z.record(id, PlanNodeSchema),
   walls: z.record(id, WallSchema),
-  /** Room names keyed by the room's derived key (sorted wall ids). */
-  roomMeta: z.record(z.string(), z.object({ name: z.string() })),
+  /** Room settings keyed by the room's derived key (sorted wall ids). */
+  roomMeta: z.record(
+    z.string(),
+    z.object({
+      name: z.string(),
+      /** Ceiling height; missing = the room's lowest wall. */
+      ceiling: num.positive().optional(),
+    }),
+  ),
+  /** Lowered-ceiling areas (optional, so older files still import). */
+  ceilings: z.record(id, CeilingZoneSchema).optional(),
 });
 
 // ---------- Materials ----------
@@ -203,6 +227,8 @@ export type Recess = z.infer<typeof RecessSchema>;
 export type WallFeature = z.infer<typeof WallFeatureSchema>;
 export type Wall = z.infer<typeof WallSchema>;
 export type Plan = z.infer<typeof PlanSchema>;
+export type CeilingZone = z.infer<typeof CeilingZoneSchema>;
+export type DoorOperation = NonNullable<Door['operation']>;
 export type Material = z.infer<typeof MaterialSchema>;
 export type ClosetDef = z.infer<typeof ClosetDefSchema>;
 export type ClosetInstance = z.infer<typeof ClosetInstanceSchema>;

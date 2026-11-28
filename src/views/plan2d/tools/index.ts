@@ -2,6 +2,7 @@
 import type { PlanToolId } from '@/store/uiStore';
 import { doorTool, nicheTool, recessTool, windowTool } from './featureTools';
 import { calibrateTool } from './calibrateTool';
+import { ceilingTool } from './ceilingTool';
 import { measureTool } from './measureTool';
 import { placeTool } from './placeTool';
 import { roomTool } from './roomTool';
@@ -18,6 +19,7 @@ export const TOOLBAR: PlanTool[] = [
   doorTool,
   windowTool,
   recessTool,
+  ceilingTool,
   measureTool,
 ];
 

@@ -6,7 +6,10 @@ import type { Instance, Project } from '../model/schema';
 export interface Footprint {
   w: number;
   d: number;
+  /** Top of the object above the floor (elevation + its own height). */
   h: number;
+  /** Underside above the floor: 0 for things that stand on it, more for wall-mounted ones. */
+  bottom: number;
   /** Depth of free space needed in front to open doors/drawers. */
   clearance: number;
   label: string;
@@ -22,16 +25,19 @@ export function instanceFootprint(project: Project, inst: Instance): Footprint |
       w: def.width,
       d: build.totalDepth,
       h: def.height,
+      bottom: 0,
       clearance: build.clearance,
       label: def.name,
       build,
     };
   }
   const type = getFurnitureType(inst.type);
+  const bottom = inst.params.elevation ?? 0;
   return {
     w: inst.params.width ?? 500,
     d: inst.params.depth ?? 500,
-    h: inst.params.height ?? 500,
+    h: bottom + (inst.params.height ?? 500),
+    bottom,
     clearance: type?.clearance ?? 0,
     label: type?.label ?? inst.type,
   };
