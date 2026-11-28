@@ -2,11 +2,12 @@
 import { create } from 'zustand';
 import { newId } from '@/core/id';
 import { add, dot, projectOnSegment, scale, sub, type Vec2 } from '@/core/math/vec';
-import type { WallFeature } from '@/core/model/schema';
+import type { DoorOperation, WallFeature } from '@/core/model/schema';
+import { DOOR_OPERATIONS } from '@/core/plan/doors';
 import { planGeometry, type WallGeom } from '@/core/plan/geometry';
 import { insertNiche } from '@/core/plan/ops';
 import { projectStore } from '@/store/projectStore';
-import { useUiStore, type PlanToolId, type ToolOptions } from '@/store/uiStore';
+import { useUiStore, type LengthToolOption, type PlanToolId } from '@/store/uiStore';
 import { Field, LengthInput } from '@/ui/fields';
 import type { PlanTool, ToolContext } from './types';
 
@@ -21,7 +22,7 @@ interface Hover {
 const useFeatureHover = create<{ hover: Hover | null }>(() => ({ hover: null }));
 
 type Kind = 'niche' | 'door' | 'window' | 'recess';
-const widthKey: Record<Kind, keyof ToolOptions> = {
+const widthKey: Record<Kind, LengthToolOption> = {
   niche: 'nicheWidth',
   door: 'doorWidth',
   window: 'windowWidth',
@@ -71,6 +72,7 @@ function commit(kind: Kind, h: Hover) {
       height: 2050,
       hinge: 'start',
       swing: h.cursorSide > 0 ? 'left' : 'right',
+      ...(o.doorOperation !== 'hinged' && { operation: o.doorOperation }),
     };
   else if (kind === 'window')
     f = { id, type: 'window', offset: h.offset, width: h.width, height: 1300, sill: 850 };
@@ -130,7 +132,7 @@ function makeTool(
               add(p1, scale(n, -opts.nicheDepth - t / 2)),
               add(p0, scale(n, -opts.nicheDepth - t / 2)),
             ]
-          : kind === 'door'
+          : kind === 'door' && opts.doorOperation === 'hinged'
             ? [
                 add(p0, scale(n, -t / 2)),
                 add(p1, scale(n, -t / 2)),
@@ -156,7 +158,7 @@ function makeTool(
   };
 }
 
-function OptionField({ k, label }: { k: keyof ToolOptions; label: string }) {
+function OptionField({ k, label }: { k: LengthToolOption; label: string }) {
   const value = useUiStore((s) => s.toolOptions[k]);
   return (
     <Field label={label}>
@@ -166,6 +168,28 @@ function OptionField({ k, label }: { k: keyof ToolOptions; label: string }) {
         max={20000}
         onChange={(mm) => useUiStore.setState((s) => ({ toolOptions: { ...s.toolOptions, [k]: mm } }))}
       />
+    </Field>
+  );
+}
+
+function DoorTypeField() {
+  const value = useUiStore((s) => s.toolOptions.doorOperation);
+  return (
+    <Field label="Type">
+      <select
+        value={value}
+        onChange={(e) =>
+          useUiStore.setState((s) => ({
+            toolOptions: { ...s.toolOptions, doorOperation: e.target.value as DoorOperation },
+          }))
+        }
+      >
+        {DOOR_OPERATIONS.map((o) => (
+          <option key={o.value} value={o.value} title={o.hint}>
+            {o.label}
+          </option>
+        ))}
+      </select>
     </Field>
   );
 }
@@ -193,9 +217,14 @@ export const doorTool = makeTool(
     label: 'Door',
     icon: 'door',
     shortcut: 'D',
-    hint: 'Click a wall to add a door. It swings toward the side you click from.',
+    hint: 'Click a wall to add a door. Hinged and barn doors go on the side you click from.',
   },
-  () => <OptionField k="doorWidth" label="Width" />,
+  () => (
+    <>
+      <DoorTypeField />
+      <OptionField k="doorWidth" label="Width" />
+    </>
+  ),
 );
 export const windowTool = makeTool(
   'window',

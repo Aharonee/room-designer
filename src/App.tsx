@@ -32,6 +32,7 @@ const TOOL_KEYS: Record<string, PlanToolId> = {
   d: 'door',
   o: 'window',
   m: 'measure',
+  c: 'ceiling',
 };
 const ARROWS: Record<string, [number, number]> = {
   arrowleft: [-1, 0],

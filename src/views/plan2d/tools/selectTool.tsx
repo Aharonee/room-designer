@@ -3,10 +3,12 @@ import { snapToNeighbours, snapToWall } from '@/core/placement/fit';
 import { instanceFootprint } from '@/core/placement/footprint';
 import { add, dot, scale, sub, type Vec2 } from '@/core/math/vec';
 import { planGeometry } from '@/core/plan/geometry';
+import { moveCeilingCorner, moveCeilingZone } from '@/core/plan/ceilings';
 import { clampOffset, mergeNodes, moveNode } from '@/core/plan/ops';
 import { snapPoint } from '@/core/plan/snap';
 import { projectStore } from '@/store/projectStore';
 import { useUiStore } from '@/store/uiStore';
+import { faceSnap } from './faceSnap';
 import { SNAP_PX, type PlanTool } from './types';
 
 type Drag =
@@ -14,7 +16,9 @@ type Drag =
   | { kind: 'wall'; id: string; start: Vec2; a: Vec2; b: Vec2; moved: boolean }
   | { kind: 'feature'; wallId: string; id: string; start: Vec2; offset: number; moved: boolean }
   | { kind: 'instance'; id: string; start: Vec2; pos: Vec2; rotation: number; moved: boolean }
-  | { kind: 'underlay'; start: Vec2; pos: Vec2; moved: boolean };
+  | { kind: 'underlay'; start: Vec2; pos: Vec2; moved: boolean }
+  | { kind: 'ceiling'; id: string; start: Vec2; from: Vec2[]; moved: boolean }
+  | { kind: 'ceiling-corner'; id: string; index: number; start: Vec2; from: Vec2[]; moved: boolean };
 
 const useSelectState = create<{ drag: Drag | null; guides: [Vec2, Vec2][] }>(() => ({
   drag: null,
@@ -95,6 +99,27 @@ export const selectTool: PlanTool = {
           useSelectState.setState({
             drag: { kind: 'underlay', start: point, pos: { x: u.x, y: u.y }, moved: false },
           });
+        break;
+      }
+      case 'ceiling':
+      case 'ceiling-corner': {
+        const z = p.plan.ceilings?.[hit.id!];
+        if (!z) break;
+        ui.select({ kind: 'ceiling', id: hit.id! });
+        const from = z.points.map((q) => ({ ...q }));
+        useSelectState.setState({
+          drag:
+            hit.kind === 'ceiling'
+              ? { kind: 'ceiling', id: hit.id!, start: point, from, moved: false }
+              : {
+                  kind: 'ceiling-corner',
+                  id: hit.id!,
+                  index: hit.index ?? 0,
+                  start: point,
+                  from,
+                  moved: false,
+                },
+        });
         break;
       }
       case 'room':
@@ -178,6 +203,17 @@ export const selectTool: PlanTool = {
           di.y = Math.round(pos.y);
           di.rotation = rotation;
         });
+        break;
+      }
+      case 'ceiling': {
+        const step = ctx.shift ? 1 : 10;
+        const snapped = { x: Math.round(delta.x / step) * step, y: Math.round(delta.y / step) * step };
+        projectStore.update((d) => moveCeilingZone(d.plan, drag.id, drag.from, snapped));
+        break;
+      }
+      case 'ceiling-corner': {
+        const q = faceSnap(ctx);
+        projectStore.update((d) => moveCeilingCorner(d.plan, drag.id, drag.index, drag.from, q));
         break;
       }
       case 'underlay':

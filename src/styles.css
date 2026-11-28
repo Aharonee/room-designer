@@ -1318,3 +1318,59 @@ input[type='color'] {
   border-radius: 50%;
   background: #e0559b;
 }
+
+/* ---------- Lowered ceilings ---------- */
+.ceiling-zone .fill {
+  fill: url(#ceiling-hatch);
+  pointer-events: none;
+}
+.ceiling-hatch-line {
+  stroke: rgba(138, 92, 194, 0.28);
+}
+.ceiling-zone .outline {
+  fill: none;
+  stroke: #8a5cc2;
+  pointer-events: none;
+}
+.ceiling-zone .hit {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: move;
+}
+.ceiling-label {
+  fill: #6b3fa0;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 3px;
+  font-weight: 500;
+}
+.tool-select .ceiling-label[data-hit] {
+  cursor: move;
+}
+.ceiling-corner {
+  fill: #fff;
+  stroke: #8a5cc2;
+  cursor: crosshair;
+}
+.ceiling-preview {
+  fill: rgba(138, 92, 194, 0.08);
+  stroke: #8a5cc2;
+}
+.tool-ceiling .plan-svg {
+  cursor: crosshair;
+}
+
+/* ---------- Sliding doors ---------- */
+.feature .parked {
+  fill: none;
+  stroke: #8a929c;
+}
+.feature .arrow {
+  fill: none;
+  stroke: #47505c;
+}
+.feature.selected .parked,
+.feature.selected .arrow {
+  stroke: var(--accent);
+}

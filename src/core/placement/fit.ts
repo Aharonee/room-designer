@@ -15,7 +15,9 @@ import {
   type Vec2,
 } from '../math/vec';
 import type { Instance, Project } from '../model/schema';
+import { ceilingOver } from '../plan/ceilings';
 import type { PlanGeometry } from '../plan/geometry';
+import { BARN_GAP, isHinged } from '../plan/doors';
 import {
   clearanceCorners,
   instanceAxes,
@@ -93,16 +95,6 @@ export function snapToNeighbours(project: Project, self: Instance, fp: Footprint
   return best?.p ?? null;
 }
 
-/** Height limit: lowest wall of the room the instance sits in, else the tallest wall. */
-function ceilingAt(project: Project, geom: PlanGeometry, c: Vec2): number {
-  const room = geom.rooms.find((r) => pointInPolygon(c, r.polygon));
-  const heights = (room ? room.wallIds : Object.keys(project.plan.walls)).map(
-    (id) => project.plan.walls[id]?.height ?? Infinity,
-  );
-  if (!heights.length) return project.settings.wallHeight;
-  return room ? Math.min(...heights) : Math.max(...heights);
-}
-
 /** Door openings kept clear on both sides of the wall (for "fit to gap"). */
 function doorPassages(project: Project, geom: PlanGeometry): Vec2[][] {
   const out: Vec2[][] = [];
@@ -111,7 +103,8 @@ function doorPassages(project: Project, geom: PlanGeometry): Vec2[][] {
     if (!g) continue;
     for (const f of w.features) {
       if (f.type !== 'door') continue;
-      const reach = g.thickness / 2 + f.width;
+      // Hinged doors need room for the leaf; any door needs a walkway through it.
+      const reach = g.thickness / 2 + (isHinged(f) ? f.width : Math.min(f.width, 600));
       const s0 = add(g.a, scale(g.dir, f.offset));
       const s1 = add(s0, scale(g.dir, f.width));
       out.push([
@@ -125,13 +118,31 @@ function doorPassages(project: Project, geom: PlanGeometry): Vec2[][] {
   return out;
 }
 
+/** Strip along the wall face where an open barn door's leaf hangs (it must stay clear). */
+function barnDoorTracks(project: Project, geom: PlanGeometry): { poly: Vec2[]; height: number }[] {
+  const out: { poly: Vec2[]; height: number }[] = [];
+  for (const [id, w] of Object.entries(project.plan.walls)) {
+    const g = geom.walls[id];
+    if (!g) continue;
+    for (const f of w.features) {
+      if (f.type !== 'door' || f.operation !== 'barn') continue;
+      const n = f.swing === 'left' ? g.normal : scale(g.normal, -1);
+      const s0 = f.hinge === 'start' ? f.offset - f.width : f.offset + f.width;
+      const a = add(add(g.a, scale(g.dir, s0)), scale(n, g.thickness / 2));
+      const b = add(a, scale(g.dir, f.width));
+      out.push({ poly: [a, b, add(b, scale(n, BARN_GAP)), add(a, scale(n, BARN_GAP))], height: f.height });
+    }
+  }
+  return out;
+}
+
 function doorSwingRects(project: Project, geom: PlanGeometry): { poly: Vec2[]; wallId: string }[] {
   const out: { poly: Vec2[]; wallId: string }[] = [];
   for (const [id, w] of Object.entries(project.plan.walls)) {
     const g = geom.walls[id];
     if (!g) continue;
     for (const f of w.features) {
-      if (f.type !== 'door') continue;
+      if (f.type !== 'door' || !isHinged(f)) continue;
       const n = f.swing === 'left' ? g.normal : scale(g.normal, -1);
       const s0 = add(add(g.a, scale(g.dir, f.offset)), scale(n, g.thickness / 2));
       const s1 = add(s0, scale(g.dir, f.width));
@@ -147,7 +158,7 @@ export function checkFit(project: Project, geom: PlanGeometry, inst: Instance): 
   const issues: Issue[] = [];
   const shrunk = rectCorners(v(inst.x, inst.y), fp.w - 2, fp.d - 2, inst.rotation);
   const corners = instanceCorners(inst, fp);
-  const isRug = inst.kind === 'furniture' && fp.h < 30;
+  const isRug = inst.kind === 'furniture' && fp.h - fp.bottom < 30;
 
   if (!isRug) {
     for (const g of Object.values(geom.walls)) {
@@ -159,24 +170,35 @@ export function checkFit(project: Project, geom: PlanGeometry, inst: Instance): 
     for (const other of Object.values(project.instances)) {
       if (other.id === inst.id) continue;
       const ofp = instanceFootprint(project, other);
-      if (!ofp || (other.kind === 'furniture' && ofp.h < 30)) continue;
+      if (!ofp || (other.kind === 'furniture' && ofp.h - ofp.bottom < 30)) continue;
+      if (ofp.bottom >= fp.h || fp.bottom >= ofp.h) continue; // one is above the other
       if (convexOverlap(shrunk, instanceCorners(other, ofp))) {
         issues.push({ level: 'error', message: `Overlaps ${ofp.label}` });
       }
     }
-    for (const door of doorSwingRects(project, geom)) {
-      if (convexOverlap(shrunk, door.poly)) {
-        issues.push({ level: 'warning', message: 'Blocks a door swing' });
+    if (fp.bottom < 2000)
+      for (const door of doorSwingRects(project, geom)) {
+        if (convexOverlap(shrunk, door.poly)) {
+          issues.push({ level: 'warning', message: 'Blocks a door swing' });
+          break;
+        }
+      }
+    for (const strip of barnDoorTracks(project, geom)) {
+      if (fp.bottom < strip.height && convexOverlap(shrunk, strip.poly)) {
+        issues.push({ level: 'warning', message: 'Blocks a sliding door (it slides along this wall)' });
         break;
       }
     }
   }
 
-  const ceiling = ceilingAt(project, geom, v(inst.x, inst.y));
-  if (fp.h > ceiling)
+  const limit = ceilingOver(project, geom, shrunk, v(inst.x, inst.y));
+  if (fp.h > limit.height)
     issues.push({
       level: 'error',
-      message: `Taller than the ceiling (${ceiling} mm) by ${Math.round(fp.h - ceiling)} mm`,
+      message:
+        limit.source.kind === 'zone'
+          ? `Taller than the lowered ceiling “${limit.source.name}” (${limit.height} mm) by ${Math.round(fp.h - limit.height)} mm`
+          : `Taller than the ceiling (${limit.height} mm) by ${Math.round(fp.h - limit.height)} mm`,
     });
 
   if (
@@ -195,7 +217,12 @@ export function checkFit(project: Project, geom: PlanGeometry, inst: Instance): 
       Object.values(project.instances).some((o) => {
         if (o.id === inst.id) return false;
         const ofp = instanceFootprint(project, o);
-        return !!ofp && ofp.h >= 30 && convexOverlap(clr, instanceCorners(o, ofp));
+        return (
+          !!ofp &&
+          ofp.h - ofp.bottom >= 30 &&
+          ofp.bottom < fp.h &&
+          convexOverlap(clr, instanceCorners(o, ofp))
+        );
       });
     if (blocked)
       issues.push({ level: 'warning', message: 'Not enough space in front to open doors/drawers' });
@@ -230,7 +257,8 @@ export function measureGap(
   for (const o of Object.values(project.instances)) {
     if (o.id === inst.id) continue;
     const ofp = instanceFootprint(project, o);
-    if (ofp && ofp.h >= 30) obstacles.push(instanceCorners(o, ofp));
+    if (ofp && ofp.h - ofp.bottom >= 30 && ofp.bottom < fp.h && fp.bottom < ofp.h)
+      obstacles.push(instanceCorners(o, ofp));
   }
   const cast = (dir: Vec2) => {
     let best = Infinity;

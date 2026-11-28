@@ -1,10 +1,9 @@
 import { create } from 'zustand';
-import { angle, dist, mid, projectOnSegment, type Vec2 } from '@/core/math/vec';
-import { planGeometry } from '@/core/plan/geometry';
-import { snapPoint } from '@/core/plan/snap';
+import { angle, dist, mid, type Vec2 } from '@/core/math/vec';
 import { formatLength } from '@/core/units';
 import { projectStore } from '@/store/projectStore';
-import { SNAP_PX, type PlanTool, type ToolContext } from './types';
+import { faceSnap } from './faceSnap';
+import type { PlanTool, ToolContext } from './types';
 
 const useMeasure = create<{ a: Vec2 | null; b: Vec2 | null; dragging: boolean }>(() => ({
   a: null,
@@ -12,21 +11,8 @@ const useMeasure = create<{ a: Vec2 | null; b: Vec2 | null; dragging: boolean }>
   dragging: false,
 }));
 
-/** Snap to corners first, then to the nearest wall face (so you measure inside dimensions), then the grid. */
-function snap(ctx: ToolContext): Vec2 {
-  const project = projectStore.get();
-  const tol = SNAP_PX * ctx.mmPerPx;
-  const s = snapPoint(project.plan, ctx.point, { grid: 1, tol, disabled: ctx.alt });
-  if (s.nodeId || ctx.alt) return s.point;
-  let best: { p: Vec2; d: number } | null = null;
-  for (const g of Object.values(planGeometry(project.plan).walls)) {
-    for (const f of [g.left, g.right]) {
-      const pr = projectOnSegment(ctx.point, f[0], f[1]);
-      if (pr.dist < tol && (!best || pr.dist < best.d)) best = { p: pr.point, d: pr.dist };
-    }
-  }
-  return best?.p ?? ctx.point;
-}
+/** Snap to corners first, then to the nearest wall face (so you measure inside dimensions). */
+const snap = (ctx: ToolContext): Vec2 => faceSnap(ctx, { nodes: true });
 
 export const measureTool: PlanTool = {
   id: 'measure',

@@ -3,6 +3,7 @@
  */
 import { box, cyl } from '../solids';
 import type { ParamDef } from '../params';
+import { APPLIANCES } from './appliances';
 import type { FurnitureType } from './types';
 
 const dims = (w: number, d: number, h: number): ParamDef[] => [
@@ -100,6 +101,22 @@ export const FURNITURE_TYPES: FurnitureType[] = [
     },
   },
   {
+    id: 'tv-stand',
+    label: 'TV stand',
+    category: 'Living',
+    color: '#7d6a58',
+    params: dims(1800, 400, 500),
+    build(p, c) {
+      const [w, d, h] = [n(p.width), n(p.depth), n(p.height)];
+      return [
+        box([-w / 2, 60, -d / 2], [w, h - 60, d], c),
+        box([-w / 2 + 40, 0, -d / 2 + 40], [w - 80, 60, d - 80], shade(c, 0.7)),
+        box([-w / 2 + 20, 90, d / 2], [w / 2 - 30, h - 120, 4], shade(c, 1.1)),
+        box([10, 90, d / 2], [w / 2 - 30, h - 120, 4], shade(c, 1.1)),
+      ];
+    },
+  },
+  {
     id: 'rug',
     label: 'Rug',
     category: 'Decor',
@@ -181,6 +198,8 @@ export const FURNITURE_TYPES: FurnitureType[] = [
     },
   },
 ];
+
+FURNITURE_TYPES.push(...APPLIANCES);
 
 const byId = new Map(FURNITURE_TYPES.map((t) => [t.id, t]));
 export const getFurnitureType = (id: string): FurnitureType | undefined => byId.get(id);

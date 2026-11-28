@@ -5,7 +5,9 @@ import { clearanceCorners, instanceFootprint } from '@/core/placement/footprint'
 import { getFurnitureType } from '@/core/furniture/catalog';
 import { resolveParams } from '@/core/params';
 import { add, mid, scale, type Vec2 } from '@/core/math/vec';
-import type { Instance, Project, Underlay, WallFeature } from '@/core/model/schema';
+import type { Instance, Plan, Project, Underlay, WallFeature } from '@/core/model/schema';
+import { polygonCentroid } from '@/core/math/vec';
+import { BARN_GAP, doorOperation } from '@/core/plan/doors';
 import { faceLength, type PlanGeometry, type WallGeom } from '@/core/plan/geometry';
 import { formatArea, formatLength } from '@/core/units';
 import type { Selection } from '@/store/uiStore';
@@ -32,6 +34,72 @@ export const RoomsLayer = memo(function RoomsLayer({
             data-hit="room"
             data-id={r.key}
           />
+        );
+      })}
+    </g>
+  );
+});
+
+/** Lowered-ceiling areas: hatched, dashed outline, labelled with their height. */
+export const CeilingsLayer = memo(function CeilingsLayer({
+  plan,
+  selection,
+  unit,
+  px,
+  interactive,
+}: {
+  plan: Plan;
+  selection: Selection;
+  unit: 'mm' | 'cm';
+  px: number;
+  interactive: boolean;
+}) {
+  const zones = Object.entries(plan.ceilings ?? {});
+  if (!zones.length) return null;
+  return (
+    <g className="ceilings">
+      {zones.map(([id, z]) => {
+        const sel = selection?.kind === 'ceiling' && selection.id === id;
+        const c = polygonCentroid(z.points);
+        const hit = interactive ? { 'data-hit': 'ceiling', 'data-id': id } : {};
+        return (
+          <g key={id} className={`ceiling-zone ${sel ? 'selected' : ''}`}>
+            <polygon className="fill" points={pts(z.points)} />
+            <polygon
+              className="outline"
+              points={pts(z.points)}
+              strokeWidth={(sel ? 2 : 1.2) * px}
+              strokeDasharray={`${6 * px} ${4 * px}`}
+            />
+            {interactive && <polygon className="hit" points={pts(z.points)} strokeWidth={8 * px} {...hit} />}
+            <text
+              className="ceiling-label"
+              x={c.x}
+              y={c.y}
+              fontSize={11 * px}
+              textAnchor="middle"
+              dominantBaseline="central"
+              {...hit}
+            >
+              {z.name} · {formatLength(z.height, unit)}
+            </text>
+            {sel &&
+              interactive &&
+              z.points.map((p, i) => (
+                <circle
+                  key={i}
+                  className="ceiling-corner"
+                  cx={p.x}
+                  cy={p.y}
+                  r={5 * px}
+                  strokeWidth={1.5 * px}
+                  data-hit="ceiling-corner"
+                  data-id={id}
+                  data-index={i}
+                  data-export="skip"
+                />
+              ))}
+          </g>
         );
       })}
     </g>
@@ -154,6 +222,62 @@ function FeatureShape({
           strokeWidth={1.2 * px}
         />
         <polygon className="outline" points={pts(opening)} strokeWidth={1.2 * px} />
+      </g>
+    );
+  }
+  const op = doorOperation(f);
+  if (op === 'sliding') {
+    // Two panels on parallel tracks, overlapping in the middle.
+    const m = (s0 + s1) / 2;
+    const ov = Math.min(50, f.width / 10);
+    const seg = (a: number, b: number, v: number, k: string) => (
+      <line key={k} x1={at(a, v).x} y1={at(a, v).y} x2={at(b, v).x} y2={at(b, v).y} strokeWidth={2.5 * px} />
+    );
+    return (
+      <g className={`${cls} sliding`} {...hit}>
+        <polygon className="opening" points={pts(opening)} />
+        {seg(s0, m + ov, -t / 6, 'a')}
+        {seg(m - ov, s1, t / 6, 'b')}
+        <polygon className="outline" points={pts(opening)} strokeWidth={px} />
+      </g>
+    );
+  }
+  if (op === 'pocket' || op === 'barn') {
+    // The leaf in its closed position, and dashed where it goes when open.
+    const towardStart = f.hinge === 'start';
+    const o0 = towardStart ? s0 - f.width : s1;
+    const o1 = towardStart ? s0 : s1 + f.width;
+    const sign = f.swing === 'left' ? 1 : -1;
+    const v = op === 'pocket' ? 0 : sign * (t / 2 + BARN_GAP / 2);
+    const tip = at(towardStart ? s0 + f.width * 0.25 : s1 - f.width * 0.25, v);
+    const head = 8 * px;
+    const dirSign = towardStart ? -1 : 1;
+    const arrow = [
+      add(tip, add(scale(g.dir, -dirSign * head), scale(g.normal, head * 0.6))),
+      tip,
+      add(tip, add(scale(g.dir, -dirSign * head), scale(g.normal, -head * 0.6))),
+    ];
+    const parked =
+      op === 'pocket'
+        ? [at(o0, -t / 4), at(o1, -t / 4), at(o1, t / 4), at(o0, t / 4)]
+        : [
+            at(o0, sign * (t / 2)),
+            at(o1, sign * (t / 2)),
+            at(o1, sign * (t / 2 + BARN_GAP)),
+            at(o0, sign * (t / 2 + BARN_GAP)),
+          ];
+    return (
+      <g className={`${cls} ${op}`} {...hit}>
+        <polygon className="opening" points={pts(opening)} />
+        <polygon
+          className="parked"
+          points={pts(parked)}
+          strokeWidth={px}
+          strokeDasharray={`${4 * px} ${3 * px}`}
+        />
+        <line x1={at(s0, v).x} y1={at(s0, v).y} x2={at(s1, v).x} y2={at(s1, v).y} strokeWidth={3 * px} />
+        <polyline className="arrow" points={pts(arrow)} strokeWidth={1.2 * px} />
+        {op === 'barn' && <polygon className="hitpad" points={pts(parked)} />}
       </g>
     );
   }
