@@ -26,9 +26,10 @@ const fromBase64Url = (s: string) => {
 };
 
 export async function encodeProject(project: Project): Promise<string> {
-  // Strip local-only bookkeeping.
+  // Strip local-only bookkeeping, and the trace image (far too large for a link).
   const rest: Partial<Project> = { ...project };
   delete rest.lastExported;
+  delete rest.underlay;
   const json = new TextEncoder().encode(JSON.stringify(rest));
   return toBase64Url(await pipe(json, new CompressionStream('deflate-raw')));
 }

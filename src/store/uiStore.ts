@@ -3,7 +3,7 @@ import { create } from 'zustand';
 
 export type ViewId = 'plan' | '3d' | 'split' | 'closet';
 export type PlanToolId =
-  'select' | 'wall' | 'room' | 'niche' | 'door' | 'window' | 'recess' | 'measure' | 'place';
+  'select' | 'wall' | 'room' | 'niche' | 'door' | 'window' | 'recess' | 'measure' | 'place' | 'calibrate';
 export type CameraMode = 'orbit' | 'top' | 'walk';
 
 export type Selection =

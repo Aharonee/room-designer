@@ -16,8 +16,10 @@ import {
   NodesLayer,
   RoomLabelsLayer,
   RoomsLayer,
+  UnderlayLayer,
   WallsLayer,
 } from './layers';
+import { underlayBounds } from '@/core/plan/underlay';
 import { TOOLS } from './tools';
 import type { Hit, ToolContext } from './tools/types';
 import { PlanToolbar } from './PlanToolbar';
@@ -53,9 +55,14 @@ export function PlanView() {
 
   const fit = useCallback(() => {
     const ns = Object.values(project.plan.nodes);
-    if (!ns.length) return setVp({ ox: -1000, oy: -1000, s: Math.min(size.w, size.h) / 8000 });
     const xs = ns.map((n) => n.x);
     const ys = ns.map((n) => n.y);
+    if (project.underlay?.visible) {
+      const b = underlayBounds(project.underlay);
+      xs.push(b.x0, b.x1);
+      ys.push(b.y0, b.y1);
+    }
+    if (!xs.length) return setVp({ ox: -1000, oy: -1000, s: Math.min(size.w, size.h) / 8000 });
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const pad = 80;
     const s = Math.min(
@@ -63,7 +70,7 @@ export function PlanView() {
       (size.h - 2 * pad) / Math.max(1000, y1 - y0),
     );
     setVp({ s, ox: (x0 + x1) / 2 - size.w / 2 / s, oy: (y0 + y1) / 2 - size.h / 2 / s });
-  }, [project.plan.nodes, size]);
+  }, [project.plan.nodes, project.underlay, size]);
 
   useEffect(() => {
     const el = svgRef.current!;
@@ -77,6 +84,13 @@ export function PlanView() {
       fit();
     }
   }, [fit, size]);
+  // Bring a newly imported trace image into view.
+  const underlaySrc = project.underlay?.src;
+  const lastSrc = useRef(underlaySrc);
+  useEffect(() => {
+    if (underlaySrc && underlaySrc !== lastSrc.current && fitted.current) fit();
+    lastSrc.current = underlaySrc;
+  }, [underlaySrc, fit]);
 
   // Wheel zoom around the cursor (non-passive so we can preventDefault).
   useEffect(() => {
@@ -243,6 +257,10 @@ export function PlanView() {
         <g transform={`scale(${vp.s}) translate(${-vp.ox} ${-vp.oy})`}>
           <rect data-export="skip" x={vp.ox} y={vp.oy} width={viewW} height={viewH} fill="url(#grid-major)" />
           <RoomsLayer geom={geom} selection={selection} />
+          <UnderlayLayer
+            underlay={project.underlay}
+            interactive={toolId === 'select' && !project.underlay?.locked}
+          />
           <WallsLayer project={project} geom={geom} selection={selection} px={px} />
           <InstancesLayer project={project} geom={geom} selection={selection} px={px} />
           <RoomLabelsLayer geom={geom} px={px} />

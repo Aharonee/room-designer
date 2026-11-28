@@ -1,9 +1,14 @@
+import { useState } from 'react';
+import { useProject } from '@/store/hooks';
 import { useUiStore } from '@/store/uiStore';
 import { Icon } from '@/ui/Icon';
 import { TOOLBAR, TOOLS } from './tools';
+import { UnderlayPanel } from './UnderlayPanel';
 
 export function PlanToolbar() {
   const { tool, setTool, showDims, set } = useUiStore();
+  const hasUnderlay = !!useProject().underlay;
+  const [imagePanel, setImagePanel] = useState(false);
   const Options = TOOLS[tool].Options;
   return (
     <div className="plan-toolbar">
@@ -27,7 +32,16 @@ export function PlanToolbar() {
         >
           <Icon name="tag" />
         </button>
+        <button
+          className={`tool-btn ${imagePanel ? 'on' : ''} ${hasUnderlay ? 'has-dot' : ''}`}
+          title="Trace image: put a floor plan drawing under the plan"
+          aria-pressed={imagePanel}
+          onClick={() => setImagePanel(!imagePanel)}
+        >
+          <Icon name="image" />
+        </button>
       </div>
+      {imagePanel && <UnderlayPanel />}
       {Options && (
         <div className="tool-options">
           <Options />

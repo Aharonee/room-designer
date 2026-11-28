@@ -133,3 +133,53 @@ test('3D view renders without errors', async ({ page }) => {
   await page.waitForTimeout(1500);
   expect(errors).toEqual([]);
 });
+
+test('trace image: import, set scale from a known length, lock', async ({ page }) => {
+  await open(page);
+  // A 400×200 px test drawing.
+  const png = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 400;
+    c.height = 200;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 400, 200);
+    g.strokeRect(20, 20, 360, 160);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+  await page.getByTitle(/^Trace image/).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Import image/ }).click(),
+  ]);
+  await chooser.setFiles({ name: 'drawing.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  const img = page.locator('.underlay image');
+  await expect(img).toBeVisible();
+  await expect(page.locator('.plan-view')).toHaveClass(/tool-calibrate/);
+  const widthBefore = Number(await img.getAttribute('width'));
+
+  // Drag 200 screen px along the image and say it is 4 m.
+  const box = (await page.locator('.plan-svg').boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 300, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 500, y, { steps: 5 });
+  await page.mouse.up();
+  const input = page.locator('.tool-options .length-input input');
+  await input.fill('400');
+  await input.press('Enter');
+  await expect(page.locator('.plan-view')).toHaveClass(/tool-select/);
+  const widthAfter = Number(await img.getAttribute('width'));
+  expect(widthAfter).not.toBeCloseTo(widthBefore, 0);
+
+  // Unlocked: dragging the image moves it. Locked: it no longer reacts.
+  const xBefore = Number(await img.getAttribute('x'));
+  const ib = (await img.boundingBox())!;
+  await page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(ib.x + ib.width / 2 + 60, ib.y + ib.height / 2, { steps: 5 });
+  await page.mouse.up();
+  expect(Number(await img.getAttribute('x'))).toBeGreaterThan(xBefore);
+  await page.getByRole('checkbox', { name: 'Lock' }).check();
+  await expect(img).not.toHaveAttribute('data-hit');
+});

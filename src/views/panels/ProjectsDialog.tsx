@@ -87,7 +87,11 @@ export function ProjectsDialog() {
               );
             try {
               await navigator.clipboard.writeText(url);
-              ui.showToast('Share link copied — opening it imports a copy of this project');
+              ui.showToast(
+                useProjectStore.getState().project.underlay
+                  ? 'Share link copied (without the trace image) — opening it imports a copy of this project'
+                  : 'Share link copied — opening it imports a copy of this project',
+              );
             } catch {
               prompt('Copy this link:', url);
             }

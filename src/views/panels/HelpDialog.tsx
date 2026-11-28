@@ -24,6 +24,10 @@ export function HelpDialog() {
     <Dialog title="How to use" onClose={() => useUiStore.getState().set({ dialog: null })}>
       <ol className="help-steps">
         <li>
+          <strong>Have a drawing?</strong> Use the image button in the plan toolbar to put it under the plan,
+          then <em>Set scale</em> by dragging along a length you know and typing it. Trace the walls over it.
+        </li>
+        <li>
           <strong>Draw the room</strong> with the rectangle or wall tool. Click any length label to type an
           exact value (e.g. <code>3.4m</code>, <code>340cm</code>, <code>3000+400</code>).
         </li>
