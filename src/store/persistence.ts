@@ -3,6 +3,7 @@
  * cookies are far too small (~4 KB) for design data. The last opened project id is in localStorage.
  */
 import { createStore, del, get, keys, set } from 'idb-keyval';
+import { newId } from '@/core/id';
 import { migrateProject } from '@/core/model/migrations';
 import type { Project } from '@/core/model/schema';
 import { useProjectStore } from './projectStore';
@@ -33,6 +34,18 @@ export async function loadStoredProject(id: string): Promise<Project | null> {
 
 export const saveProject = (p: Project) => set(p.id, p, db);
 export const deleteStoredProject = (id: string) => del(id, db);
+
+export async function duplicateProject(source: Project): Promise<Project> {
+  const now = Date.now();
+  const copy: Project = structuredClone(source);
+  copy.id = newId('p');
+  copy.name = `${source.name} (copy)`;
+  copy.created = now;
+  copy.modified = now;
+  delete copy.lastExported;
+  await saveProject(copy);
+  return copy;
+}
 
 export function rememberLastProject(id: string) {
   try {

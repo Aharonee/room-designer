@@ -1,10 +1,10 @@
 import { create } from 'zustand';
+import { add, dot, scale, sub, type Vec2 } from '@/core/math/vec';
 import { snapToNeighbours, snapToWall } from '@/core/placement/fit';
 import { instanceFootprint } from '@/core/placement/footprint';
-import { add, dot, scale, sub, type Vec2 } from '@/core/math/vec';
-import { planGeometry } from '@/core/plan/geometry';
 import { moveCeilingCorner, moveCeilingZone } from '@/core/plan/ceilings';
-import { clampOffset, mergeNodes, moveNode } from '@/core/plan/ops';
+import { planGeometry } from '@/core/plan/geometry';
+import { clampOffset, featureOverlaps, mergeNodes, moveNode } from '@/core/plan/ops';
 import { snapPoint } from '@/core/plan/snap';
 import { projectStore } from '@/store/projectStore';
 import { useUiStore } from '@/store/uiStore';
@@ -13,17 +13,21 @@ import { SNAP_PX, type PlanTool } from './types';
 
 type Drag =
   | { kind: 'node'; id: string; start: Vec2; moved: boolean; snapNode?: string }
-  | { kind: 'wall'; id: string; start: Vec2; a: Vec2; b: Vec2; moved: boolean }
+  | { kind: 'wall'; id: string; start: Vec2; a: Vec2; b: Vec2; normal: Vec2; moved: boolean }
   | { kind: 'feature'; wallId: string; id: string; start: Vec2; offset: number; moved: boolean }
   | { kind: 'instance'; id: string; start: Vec2; pos: Vec2; rotation: number; moved: boolean }
+  | { kind: 'rotate'; id: string; start: Vec2; center: Vec2; angle: number; moved: boolean }
   | { kind: 'underlay'; start: Vec2; pos: Vec2; moved: boolean }
   | { kind: 'ceiling'; id: string; start: Vec2; from: Vec2[]; moved: boolean }
   | { kind: 'ceiling-corner'; id: string; index: number; start: Vec2; from: Vec2[]; moved: boolean };
 
-const useSelectState = create<{ drag: Drag | null; guides: [Vec2, Vec2][] }>(() => ({
-  drag: null,
-  guides: [],
-}));
+const useSelectState = create<{ drag: Drag | null; guides: [Vec2, Vec2][]; angleLabel?: { pos: Vec2; deg: number } }>(
+  () => ({
+    drag: null,
+    guides: [],
+    angleLabel: undefined,
+  }),
+);
 
 const MOVE_THRESHOLD_PX = 3;
 
@@ -32,7 +36,7 @@ export const selectTool: PlanTool = {
   label: 'Select & move',
   icon: 'select',
   shortcut: 'V',
-  hint: 'Drag corners, walls, openings or objects. Click a length to type an exact value. Drag empty space to pan.',
+  hint: 'Drag corners, walls, openings or objects. Drag the handle in front of an item to rotate. Click a length to type an exact value.',
 
   onDown(ctx) {
     const { hit, point } = ctx;
@@ -46,6 +50,8 @@ export const selectTool: PlanTool = {
       case 'wall': {
         ui.select({ kind: 'wall', id: hit.id! });
         const w = p.plan.walls[hit.id!]!;
+        const g = planGeometry(p.plan).walls[hit.id!];
+        if (!g) break;
         useSelectState.setState({
           drag: {
             kind: 'wall',
@@ -53,6 +59,7 @@ export const selectTool: PlanTool = {
             start: point,
             a: { ...p.plan.nodes[w.a]! },
             b: { ...p.plan.nodes[w.b]! },
+            normal: g.normal,
             moved: false,
           },
         });
@@ -84,6 +91,22 @@ export const selectTool: PlanTool = {
             start: point,
             pos: { x: inst.x, y: inst.y },
             rotation: inst.rotation,
+            moved: false,
+          },
+        });
+        break;
+      }
+      case 'rotate-handle': {
+        const inst = p.instances[hit.id!];
+        if (!inst) break;
+        ui.select({ kind: 'instance', id: hit.id! });
+        useSelectState.setState({
+          drag: {
+            kind: 'rotate',
+            id: hit.id!,
+            start: point,
+            center: { x: inst.x, y: inst.y },
+            angle: inst.rotation,
             moved: false,
           },
         });
@@ -142,6 +165,7 @@ export const selectTool: PlanTool = {
       projectStore.begin();
     }
     const project = projectStore.get();
+    const snapDisabled = useUiStore.getState().snapEnabled ? ctx.alt : !ctx.alt;
     const tol = SNAP_PX * ctx.mmPerPx;
     switch (drag.kind) {
       case 'node': {
@@ -149,7 +173,7 @@ export const selectTool: PlanTool = {
           grid: ctx.shift ? 1 : 10,
           tol,
           excludeNode: drag.id,
-          disabled: ctx.alt,
+          disabled: snapDisabled,
         });
         drag.snapNode = s.nodeId;
         useSelectState.setState({ guides: s.guides });
@@ -157,8 +181,7 @@ export const selectTool: PlanTool = {
         break;
       }
       case 'wall': {
-        const n = planGeometry(project.plan).walls[drag.id]?.normal;
-        if (!n) return;
+        const n = drag.normal;
         const step = ctx.shift ? 1 : 10;
         const along = Math.round(dot(delta, n) / step) * step;
         const off = scale(n, along);
@@ -171,12 +194,14 @@ export const selectTool: PlanTool = {
       }
       case 'feature': {
         const g = planGeometry(project.plan).walls[drag.wallId];
-        const f = project.plan.walls[drag.wallId]?.features.find((x) => x.id === drag.id);
-        if (!g || !f) return;
-        const offset = Math.round((drag.offset + dot(delta, g.dir)) / 10) * 10;
+        const w = project.plan.walls[drag.wallId];
+        const f = w?.features.find((x) => x.id === drag.id);
+        if (!g || !w || !f) return;
+        const offset = clampOffset(project.plan, drag.wallId, Math.round((drag.offset + dot(delta, g.dir)) / 10) * 10, f.width);
+        if (featureOverlaps(w, offset, f.width, f.id)) return;
         projectStore.update((d) => {
           const df = d.plan.walls[drag.wallId]!.features.find((x) => x.id === drag.id)!;
-          df.offset = clampOffset(d.plan, drag.wallId, offset, df.width);
+          df.offset = offset;
         });
         break;
       }
@@ -187,7 +212,7 @@ export const selectTool: PlanTool = {
         if (!fp) return;
         let pos = add(drag.pos, delta);
         let rotation = inst.rotation;
-        if (!ctx.alt) {
+        if (!snapDisabled) {
           const snapTol = Math.max(150, tol * 2);
           const s = snapToWall(planGeometry(project.plan), pos, fp.w, fp.d, snapTol);
           if (s) {
@@ -205,6 +230,23 @@ export const selectTool: PlanTool = {
         });
         break;
       }
+      case 'rotate': {
+        const dx = ctx.point.x - drag.center.x;
+        const dy = ctx.point.y - drag.center.y;
+        if (Math.hypot(dx, dy) < 10) break;
+        let ang = Math.atan2(-dx, dy);
+        if (!snapDisabled) {
+          const step = Math.PI / 12; // 15° increments
+          ang = Math.round(ang / step) * step;
+        }
+        const deg = Math.round(((((ang * 180) / Math.PI) % 360) + 360) % 360);
+        useSelectState.setState({ angleLabel: { pos: ctx.point, deg } });
+        projectStore.update((d) => {
+          const di = d.instances[drag.id];
+          if (di) di.rotation = ang;
+        });
+        break;
+      }
       case 'ceiling': {
         const step = ctx.shift ? 1 : 10;
         const snapped = { x: Math.round(delta.x / step) * step, y: Math.round(delta.y / step) * step };
@@ -212,7 +254,7 @@ export const selectTool: PlanTool = {
         break;
       }
       case 'ceiling-corner': {
-        const q = faceSnap(ctx);
+        const q = snapDisabled ? ctx.point : faceSnap(ctx);
         projectStore.update((d) => moveCeilingCorner(d.plan, drag.id, drag.index, drag.from, q));
         break;
       }
@@ -236,16 +278,16 @@ export const selectTool: PlanTool = {
       }
       projectStore.end();
     }
-    useSelectState.setState({ drag: null, guides: [] });
+    useSelectState.setState({ drag: null, guides: [], angleLabel: undefined });
   },
 
   reset() {
     if (useSelectState.getState().drag?.moved) projectStore.end();
-    useSelectState.setState({ drag: null, guides: [] });
+    useSelectState.setState({ drag: null, guides: [], angleLabel: undefined });
   },
 
   Overlay({ mmPerPx }) {
-    const guides = useSelectState((s) => s.guides);
+    const { guides, angleLabel } = useSelectState();
     return (
       <g className="guides">
         {guides.map(([a, b], i) => (
@@ -259,6 +301,17 @@ export const selectTool: PlanTool = {
             strokeDasharray={`${4 * mmPerPx} ${4 * mmPerPx}`}
           />
         ))}
+        {angleLabel && (
+          <text
+            className="preview-label"
+            x={angleLabel.pos.x}
+            y={angleLabel.pos.y - 16 * mmPerPx}
+            fontSize={12 * mmPerPx}
+            textAnchor="middle"
+          >
+            {angleLabel.deg}°
+          </text>
+        )}
       </g>
     );
   },

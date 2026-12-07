@@ -199,7 +199,7 @@ test('lowered ceiling: draw an area and the wardrobe under it no longer fits', a
   await expect(page.locator('.inspector h3')).toHaveText('Lowered ceiling');
   await page.locator('.instance.closet [data-hit=instance]').click({ force: true });
   await expect(page.locator('.inspector .issue.error')).toContainText(
-    'lowered ceiling “Lowered ceiling” (2000 mm)',
+    'lowered ceiling “Lowered ceiling” (200 cm)',
   );
 });
 
@@ -245,3 +245,103 @@ test('appliances: place a refrigerator from the library', async ({ page }) => {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 40);
   await expect(page.locator('.instance.furniture')).toHaveCount(before + 1);
 });
+
+test('projects: create from apartment template and duplicate it', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await page.locator('.tpl-card', { hasText: '1-Bedroom apartment' }).click();
+  await expect(page.locator('.room')).toHaveCount(4);
+  await expect(page.getByLabel('Project name')).toHaveValue('1-Bedroom Apartment');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await page.getByRole('button', { name: 'Duplicate 1-Bedroom Apartment' }).click();
+  await expect(page.getByLabel('Project name')).toHaveValue('1-Bedroom Apartment (copy)');
+});
+
+test('room finishes: change floor finish and wall colour with undo', async ({ page }) => {
+  await open(page);
+  await page
+    .locator('.room')
+    .first()
+    .click({ force: true, position: { x: 200, y: 200 } });
+  await page.getByRole('button', { name: 'Rich walnut' }).click();
+  await expect(page.locator('.finish-chip.on')).toContainText('Rich walnut');
+  await page.getByRole('button', { name: 'Sage' }).click();
+  await expect(page.locator('.color-swatch.on')).toHaveAttribute('title', 'Sage');
+  await page.getByRole('button', { name: 'Undo (Ctrl+Z)' }).click();
+  await expect(page.locator('.color-swatch.on')).not.toHaveAttribute('title', 'Sage');
+  await page.getByRole('button', { name: 'Undo (Ctrl+Z)' }).click();
+  await expect(page.locator('.finish-chip.on')).not.toContainText('Rich walnut');
+});
+
+test('library search and furniture size presets', async ({ page }) => {
+  await open(page);
+  await page.getByLabel('Search furniture').fill('bath');
+  await expect(page.getByRole('button', { name: 'Bathtub' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bed' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Bathtub' }).click();
+  const box = (await page.locator('.plan-svg').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 40);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 40);
+  await page.locator('.inspector').getByRole('button', { name: '180 × 80' }).click();
+  await expect(page.locator('.inspector').getByRole('group', { name: 'Width' }).locator('input')).toHaveValue('180');
+});
+
+test('wall tool: Escape before second click leaves no orphan node, typed length creates wall', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Draw walls (W)' }).click();
+  const nodesBefore = await page.locator('.node').count();
+  const wallsBefore = await page.locator('.wall').count();
+  const box = (await page.locator('.plan-svg').boundingBox())!;
+  const sx = box.x + 120;
+  const sy = box.y + box.height - 90;
+  await page.mouse.click(sx, sy);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.node')).toHaveCount(nodesBefore);
+
+  await page.getByRole('button', { name: 'Draw walls (W)' }).click();
+  await page.mouse.click(sx, sy);
+  await page.mouse.move(sx + 160, sy);
+  await page.keyboard.type('300');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.wall')).toHaveCount(wallsBefore + 1);
+  await expect(page.locator('.dim-label', { hasText: '300' })).toBeVisible();
+});
+
+test('context bar: duplicate and rotate placed object', async ({ page }) => {
+  await open(page);
+  const countBefore = await page.locator('.instance.furniture').count();
+  await page.locator('.instance.furniture [data-hit=instance]').first().click({ force: true });
+  await expect(page.locator('.context-bar')).toBeVisible();
+  await page.locator('.context-bar').getByRole('button', { name: 'Duplicate' }).click();
+  await expect(page.locator('.instance.furniture')).toHaveCount(countBefore + 1);
+  await page.locator('.context-bar').getByRole('button', { name: 'Rotate right (E)' }).click();
+  await expect(page.locator('.inspector h3')).toBeVisible();
+});
+
+test('door tool: place an open archway passage', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Door (D)' }).click();
+  await page.getByRole('group', { name: 'Type' }).locator('select').selectOption('opening');
+  const wall = (await page.locator('.wall').nth(3).boundingBox())!;
+  await page.mouse.move(wall.x + wall.width / 2 + 3, wall.y + wall.height / 2);
+  await page.mouse.click(wall.x + wall.width / 2 + 3, wall.y + wall.height / 2);
+  await expect(page.locator('.feature.door.opening-arch')).toHaveCount(1);
+  await expect(page.locator('.inspector h3')).toHaveText('Open archway');
+});
+
+test('split view & smart cutaway toggle without page errors', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  await open(page);
+  await page.getByRole('button', { name: 'Split' }).click();
+  await expect(page.locator('.scene-3d canvas')).toBeVisible();
+  const cutaway = page.getByRole('button', { name: 'Smart cutaway (lower front-facing exterior walls)' });
+  await expect(cutaway).toHaveAttribute('aria-pressed', 'false');
+  await cutaway.click();
+  await expect(cutaway).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.instance.furniture [data-hit=instance]').first().click({ force: true });
+  await expect(page.locator('.context-bar')).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
+

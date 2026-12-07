@@ -66,7 +66,7 @@ describe('appliances', () => {
     const dryer = place(p, 'd', 'dryer', 1000, 50 + 300, { elevation: 850 });
     expect(messages(p, dryer)).toEqual([]);
     const high = place(p, 'd', 'dryer', 1000, 50 + 300, { elevation: 1900 });
-    expect(messages(p, high).some((m) => m.startsWith('Taller than the ceiling (2600 mm) by 150 mm'))).toBe(
+    expect(messages(p, high).some((m) => m.startsWith('Taller than the ceiling (260 cm) by 15 cm'))).toBe(
       true,
     );
   });

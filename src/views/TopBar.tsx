@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
+import { checkAllProjectIssues } from '@/core/placement/fit';
 import { exportProject } from '@/store/io';
+import { usePlanGeometry } from '@/store/hooks';
 import { onSaveStatus, type SaveStatus } from '@/store/persistence';
 import { useProjectStore } from '@/store/projectStore';
 import { useUiStore, type ViewId } from '@/store/uiStore';
-import { Icon } from '@/ui/Icon';
 import { Segmented } from '@/ui/fields';
+import { Icon } from '@/ui/Icon';
 
 const VIEWS: { value: ViewId; label: string; icon: string }[] = [
   { value: 'plan', label: 'Plan', icon: 'plan' },
@@ -17,18 +19,22 @@ const BACKUP_REMINDER_DAYS = 7;
 
 export function TopBar() {
   const { project, past, future, undo, redo, update } = useProjectStore();
-  const { view, set } = useUiStore();
+  const geom = usePlanGeometry();
+  const { view, set, select } = useUiStore();
   const [status, setStatus] = useState<SaveStatus>('saved');
   useEffect(() => onSaveStatus(setStatus), []);
   const hasContent = Object.keys(project.plan.walls).length > 0;
   // Remind when there are changes and the last backup is older than a week (measured from the last edit).
   const base = project.lastExported ?? project.created;
   const stale = hasContent && project.modified - base > BACKUP_REMINDER_DAYS * 86_400_000;
+  const issues = view === 'closet' ? [] : checkAllProjectIssues(project, geom);
+  const errorCount = issues.filter((i) => i.issues.some((x) => x.level === 'error')).length;
+
   return (
     <header className="topbar">
       <div className="brand">
         <img src="./favicon.svg" alt="" width={22} height={22} />
-        <span>Closet Planner</span>
+        <span>Room Designer</span>
       </div>
       <input
         className="project-name"
@@ -56,7 +62,7 @@ export function TopBar() {
       <span className="spacer" />
       <Segmented
         value={view}
-        onChange={(v) => set({ view: v })}
+        onChange={(v) => startTransition(() => set({ view: v }))}
         options={VIEWS.map((v) => ({
           value: v.value,
           title: v.label,
@@ -69,6 +75,15 @@ export function TopBar() {
         }))}
       />
       <span className="spacer" />
+      {issues.length > 0 && (
+        <button
+          className={`issues-pill ${errorCount ? 'error' : 'warning'}`}
+          title="Jump to first issue"
+          onClick={() => select(issues[0]!.target)}
+        >
+          <Icon name="warn" size={14} /> {issues.length}
+        </button>
+      )}
       <button className="icon-btn" title="Undo (Ctrl+Z)" onClick={undo} disabled={!past.length}>
         <Icon name="undo" />
       </button>

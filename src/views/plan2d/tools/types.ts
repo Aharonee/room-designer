@@ -9,6 +9,7 @@ export interface Hit {
     | 'wall'
     | 'feature'
     | 'instance'
+    | 'rotate-handle'
     | 'label'
     | 'room'
     | 'underlay'

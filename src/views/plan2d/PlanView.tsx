@@ -1,29 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getFurnitureType } from '@/core/furniture/catalog';
+import { buildCloset } from '@/core/closet/generate';
+import type { Vec2 } from '@/core/math/vec';
+import { defaultParams } from '@/core/params';
+import { snapToWall } from '@/core/placement/fit';
+import { instanceCorners, instanceFootprint } from '@/core/placement/footprint';
 import { faceLength } from '@/core/plan/geometry';
 import { setFaceLength } from '@/core/plan/ops';
-import type { Vec2 } from '@/core/math/vec';
+import { underlayBounds } from '@/core/plan/underlay';
 import { usePlanGeometry, useProject } from '@/store/hooks';
 import { projectStore } from '@/store/projectStore';
-import { useUiStore } from '@/store/uiStore';
+import { useUiStore, type Placing } from '@/store/uiStore';
 import { exportSvgElement, nextFrame, type ImageFormat } from '@/ui/exportImage';
 import { LengthInput } from '@/ui/fields';
-import { Menu } from '@/ui/Menu';
-import { instanceCorners, instanceFootprint } from '@/core/placement/footprint';
 import { Icon } from '@/ui/Icon';
+import { Menu } from '@/ui/Menu';
+import { ContextBar } from './ContextBar';
 import {
+  CeilingsLayer,
+  ClearanceGuidesLayer,
   DimensionsLayer,
   InstancesLayer,
   NodesLayer,
   RoomLabelsLayer,
-  CeilingsLayer,
   RoomsLayer,
   UnderlayLayer,
   WallsLayer,
 } from './layers';
-import { underlayBounds } from '@/core/plan/underlay';
-import { TOOLS } from './tools';
-import type { Hit, ToolContext } from './tools/types';
 import { PlanToolbar } from './PlanToolbar';
+import { TOOLS } from './tools';
+import { createPlacingInstance } from './tools/placeTool';
+import { SNAP_PX, type Hit, type ToolContext } from './tools/types';
+import { chooseUnderlayImage } from './UnderlayPanel';
 
 interface Viewport {
   /** Plan coordinate at the top-left of the canvas. */
@@ -49,15 +57,18 @@ function readHit(target: EventTarget | null): Hit {
 export function PlanView() {
   const project = useProject();
   const geom = usePlanGeometry();
-  const { tool: toolId, selection, showDims } = useUiStore();
+  const { tool: toolId, selection, showDims, snapEnabled, set, setTool } = useUiStore();
   const tool = TOOLS[toolId];
   const svgRef = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [vp, setVp] = useState<Viewport>({ ox: -1000, oy: -1000, s: 0.12 });
   const [editing, setEditing] = useState<{ wallId: string; side: 'left' | 'right' | 'center' } | null>(null);
+  const [labelAnchor, setLabelAnchor] = useState<'a' | 'b' | 'both'>('a');
   const pan = useRef<{ x: number; y: number; vp: Viewport } | null>(null);
   const spaceDown = useRef(false);
   const fitted = useRef(false);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const lastPinch = useRef<{ dist: number; mid: { x: number; y: number } } | null>(null);
   const px = 1 / vp.s;
 
   const fit = useCallback(() => {
@@ -85,19 +96,26 @@ export function PlanView() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const lastFitW = useRef(0);
   useEffect(() => {
-    if (!fitted.current && size.w > 100) {
+    if (size.w <= 100) return;
+    if (!fitted.current || Math.abs(size.w - lastFitW.current) > lastFitW.current * 0.2) {
       fitted.current = true;
+      lastFitW.current = size.w;
       fit();
     }
   }, [fit, size]);
-  // Bring a newly imported trace image into view.
+  // Re-fit when switching to a different project or adding a trace image.
+  const lastProj = useRef(project.id);
   const underlaySrc = project.underlay?.src;
   const lastSrc = useRef(underlaySrc);
   useEffect(() => {
-    if (underlaySrc && underlaySrc !== lastSrc.current && fitted.current) fit();
+    if ((project.id !== lastProj.current || (underlaySrc && underlaySrc !== lastSrc.current)) && fitted.current) {
+      fit();
+    }
+    lastProj.current = project.id;
     lastSrc.current = underlaySrc;
-  }, [underlaySrc, fit]);
+  }, [project.id, underlaySrc, fit]);
 
   // Wheel zoom around the cursor (non-passive so we can preventDefault).
   useEffect(() => {
@@ -133,10 +151,35 @@ export function PlanView() {
       pan.current = { x: e.clientX, y: e.clientY, vp };
     },
     // Deferred: opening during pointerdown would lose focus to the browser's default mousedown focus change.
-    editLabel: (wallId, side) => setTimeout(() => setEditing({ wallId, side }), 0),
+    editLabel: (wallId, side) =>
+      setTimeout(() => {
+        setLabelAnchor('a');
+        setEditing({ wallId, side });
+      }, 0),
   });
 
+  const pinchPair = () => {
+    const arr = Array.from(touches.current.values());
+    const [a, b] = [arr[0]!, arr[1]!];
+    return {
+      dist: Math.max(10, Math.hypot(b.x - a.x, b.y - a.y)),
+      mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    };
+  };
+
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.current.size === 2) {
+        pan.current = null;
+        tool.reset?.();
+        lastPinch.current = pinchPair();
+        return;
+      }
+    }
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      document.activeElement.blur();
+    }
     if (editing) setEditing(null);
     svgRef.current!.setPointerCapture(e.pointerId);
     if (e.button === 1 || spaceDown.current) {
@@ -147,6 +190,29 @@ export function PlanView() {
     tool.onDown?.(ctxFor(e, readHit(e.target)), e.nativeEvent);
   };
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.current.size === 2 && lastPinch.current) {
+        const cur = pinchPair();
+        const prev = lastPinch.current;
+        const r = svgRef.current!.getBoundingClientRect();
+        const mx = cur.mid.x - r.left;
+        const my = cur.mid.y - r.top;
+        const dx = cur.mid.x - prev.mid.x;
+        const dy = cur.mid.y - prev.mid.y;
+        const factor = cur.dist / prev.dist;
+        setVp((v) => {
+          const s = Math.max(0.01, Math.min(3, v.s * factor));
+          return {
+            s,
+            ox: v.ox + mx / v.s - mx / s - dx / v.s,
+            oy: v.oy + my / v.s - my / s - dy / v.s,
+          };
+        });
+        lastPinch.current = cur;
+        return;
+      }
+    }
     if (pan.current) {
       const p = pan.current;
       setVp({ ...p.vp, ox: p.vp.ox - (e.clientX - p.x) / p.vp.s, oy: p.vp.oy - (e.clientY - p.y) / p.vp.s });
@@ -155,28 +221,86 @@ export function PlanView() {
     tool.onMove?.(ctxFor(e), e.nativeEvent);
   };
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch') {
+      touches.current.delete(e.pointerId);
+      if (touches.current.size < 2) lastPinch.current = null;
+    }
     if (pan.current) pan.current = null;
     else tool.onUp?.(ctxFor(e), e.nativeEvent);
   };
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.key === ' ' && !(e.target instanceof HTMLInputElement)) spaceDown.current = true;
+      if (
+        e.key === ' ' &&
+        !(e.target as HTMLElement | null)?.closest('input, select, textarea, button, [contenteditable]')
+      ) {
+        e.preventDefault();
+        spaceDown.current = true;
+      }
     };
     const up = (e: KeyboardEvent) => {
       if (e.key === ' ') spaceDown.current = false;
     };
+    const blur = () => {
+      spaceDown.current = false;
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
     };
   }, []);
 
+  /** Support dragging closets or furniture directly from the Library onto the 2D plan. */
+  const onDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer.types.includes('application/x-room-designer-placing')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  };
+  const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    const raw = e.dataTransfer.getData('application/x-room-designer-placing');
+    if (!raw) return;
+    e.preventDefault();
+    let placing: Placing;
+    try {
+      placing = JSON.parse(raw) as Placing;
+    } catch {
+      return;
+    }
+    if (!placing) return;
+    const pt = toPlan(e);
+    let size: { w: number; d: number } | null = null;
+    if (placing.kind === 'closet') {
+      const def = project.closets[placing.defId];
+      if (def) size = { w: def.width, d: buildCloset(def, project.materials).totalDepth };
+    } else {
+      const t = getFurnitureType(placing.type);
+      if (t) {
+        const dp = defaultParams(t.params);
+        size = { w: dp.width as number, d: dp.depth as number };
+      }
+    }
+    if (!size) return;
+    const s = snapEnabled ? snapToWall(geom, pt, size.w, size.d, Math.max(200, SNAP_PX * 3 * px)) : null;
+    const inst = createPlacingInstance(placing, s ? s.x : pt.x, s ? s.y : pt.y, s ? s.rotation : 0);
+    projectStore.update((d) => {
+      d.instances[inst.id] = inst;
+    });
+    set({ tool: 'select', placing: null, selection: { kind: 'instance', id: inst.id } });
+  };
+
   /** Export the whole plan (not just the visible part) at the current zoom's line weights. */
   const exportImage = async (format: ImageFormat) => {
-    const pts: Vec2[] = Object.values(project.plan.nodes).map((n) => ({ x: n.x, y: n.y }));
+    const pts: Vec2[] = [
+      ...Object.values(project.plan.nodes).map((n) => ({ x: n.x, y: n.y })),
+      ...Object.values(geom.walls).flatMap((w) => w.poly),
+      ...Object.values(project.plan.ceilings ?? {}).flatMap((z) => z.points),
+    ];
     for (const inst of Object.values(project.instances)) {
       const fp = instanceFootprint(project, inst);
       if (fp) pts.push(...instanceCorners(inst, fp));
@@ -184,7 +308,7 @@ export function PlanView() {
     if (!pts.length) return useUiStore.getState().showToast('Nothing to export yet', 'error');
     useUiStore.getState().select(null);
     await nextFrame();
-    const pad = 40 / vp.s;
+    const pad = 60 / vp.s;
     const x0 = Math.min(...pts.map((p) => p.x)) - pad;
     const y0 = Math.min(...pts.map((p) => p.y)) - pad;
     const x1 = Math.max(...pts.map((p) => p.x)) + pad;
@@ -225,22 +349,49 @@ export function PlanView() {
     const m = { x: (face[0].x + face[1].x) / 2, y: (face[0].y + face[1].y) / 2 };
     return (
       <div className="label-editor" style={{ left: (m.x - vp.ox) * vp.s, top: (m.y - vp.oy) * vp.s }}>
+        <div className="label-anchor-bar" onMouseDown={(e) => e.preventDefault()}>
+          {(
+            [
+              ['b', '←', 'Keep end fixed (move start)'],
+              ['both', '↔', 'Resize symmetrically around center'],
+              ['a', '→', 'Keep start fixed (move end)'],
+            ] as const
+          ).map(([val, sym, title]) => (
+            <button
+              key={val}
+              type="button"
+              className={labelAnchor === val ? 'on' : ''}
+              title={title}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setLabelAnchor(val);
+              }}
+            >
+              {sym}
+            </button>
+          ))}
+        </div>
         <LengthInput
           autoFocus
           value={len}
           min={10}
           onDone={() => setEditing(null)}
           onChange={(mm) =>
-            projectStore.update((d) => setFaceLength(d.plan, editing.wallId, editing.side, mm))
+            projectStore.update((d) => setFaceLength(d.plan, editing.wallId, editing.side, mm, labelAnchor))
           }
         />
       </div>
     );
   })();
 
+  const isEmpty =
+    Object.keys(project.plan.walls).length === 0 &&
+    !project.underlay &&
+    toolId === 'select';
+
   const Overlay = tool.Overlay;
   return (
-    <div className={`plan-view tool-${toolId}`}>
+    <div className={`plan-view tool-${toolId}`} onDragOver={onDragOver} onDrop={onDrop}>
       <PlanToolbar />
       <svg
         ref={svgRef}
@@ -272,6 +423,22 @@ export function PlanView() {
               strokeWidth={Math.max(6, px)}
             />
           </pattern>
+          <pattern id="floor-plank" width={600} height={150} patternUnits="userSpaceOnUse">
+            <path
+              d="M 0 0 H 600 M 0 75 H 600 M 0 0 V 75 M 300 75 V 150"
+              stroke="rgba(110,82,52,0.08)"
+              strokeWidth={Math.max(4, px)}
+              fill="none"
+            />
+          </pattern>
+          <pattern id="floor-tile" width={450} height={450} patternUnits="userSpaceOnUse">
+            <path
+              d="M 450 0 L 0 0 0 450"
+              stroke="rgba(60,75,90,0.1)"
+              strokeWidth={Math.max(4, px)}
+              fill="none"
+            />
+          </pattern>
           <pattern id="grid-major" width={1000} height={1000} patternUnits="userSpaceOnUse">
             {minorVisible && <rect width={1000} height={1000} fill="url(#grid-minor)" />}
             <path d="M 1000 0 L 0 0 0 1000" className="grid-major" strokeWidth={px} />
@@ -279,13 +446,20 @@ export function PlanView() {
         </defs>
         <g transform={`scale(${vp.s}) translate(${-vp.ox} ${-vp.oy})`}>
           <rect data-export="skip" x={vp.ox} y={vp.oy} width={viewW} height={viewH} fill="url(#grid-major)" />
-          <RoomsLayer geom={geom} selection={selection} />
+          <RoomsLayer plan={project.plan} geom={geom} selection={selection} />
           <UnderlayLayer
             underlay={project.underlay}
             interactive={toolId === 'select' && !project.underlay?.locked}
           />
           <WallsLayer project={project} geom={geom} selection={selection} px={px} />
-          <InstancesLayer project={project} geom={geom} selection={selection} px={px} />
+          <InstancesLayer
+            project={project}
+            geom={geom}
+            selection={selection}
+            interactive={toolId === 'select'}
+            px={px}
+          />
+          <ClearanceGuidesLayer project={project} geom={geom} selection={selection} px={px} />
           <CeilingsLayer
             plan={project.plan}
             selection={selection}
@@ -307,6 +481,26 @@ export function PlanView() {
         </g>
       </svg>
       {editor}
+      {isEmpty && (
+        <div className="empty-plan-card">
+          <h3>Start your floor plan</h3>
+          <p className="muted small">
+            Draw walls from scratch, pick a ready apartment layout, or import an architectural drawing to trace.
+          </p>
+          <div className="btn-row">
+            <button className="btn small primary" onClick={() => setTool('room')}>
+              <Icon name="room" size={15} /> Draw a room
+            </button>
+            <button className="btn small" onClick={() => set({ dialog: 'projects' })}>
+              <Icon name="folder" size={15} /> Choose template
+            </button>
+            <button className="btn small" onClick={() => void chooseUnderlayImage()}>
+              <Icon name="image" size={15} /> Trace floor plan…
+            </button>
+          </div>
+        </div>
+      )}
+      <ContextBar />
       <div className="plan-hint">{tool.hint}</div>
       <div className="zoom-controls">
         <button className="icon-btn" title="Zoom in" onClick={() => zoomBy(1.25)}>

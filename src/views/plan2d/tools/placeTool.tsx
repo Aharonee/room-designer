@@ -3,17 +3,23 @@ import { buildCloset } from '@/core/closet/generate';
 import { getFurnitureType } from '@/core/furniture/catalog';
 import { newId } from '@/core/id';
 import { rectCorners, type Vec2 } from '@/core/math/vec';
+import type { Instance } from '@/core/model/schema';
 import { defaultParams } from '@/core/params';
 import { snapToWall } from '@/core/placement/fit';
 import { planGeometry } from '@/core/plan/geometry';
-import type { Instance } from '@/core/model/schema';
 import { projectStore } from '@/store/projectStore';
 import { useUiStore } from '@/store/uiStore';
 import { SNAP_PX, type PlanTool, type ToolContext } from './types';
 
-const usePlaceState = create<{ pos: Vec2 | null; rotation: number; snapped: boolean }>(() => ({
+const usePlaceState = create<{
+  pos: Vec2 | null;
+  rotation: number;
+  manualRotation: number;
+  snapped: boolean;
+}>(() => ({
   pos: null,
   rotation: 0,
+  manualRotation: 0,
   snapped: false,
 }));
 
@@ -34,8 +40,9 @@ function ghostSize(): { w: number; d: number } | null {
 function update(ctx: ToolContext) {
   const size = ghostSize();
   if (!size) return;
-  const { rotation } = usePlaceState.getState();
-  const s = ctx.alt
+  const { manualRotation } = usePlaceState.getState();
+  const snapDisabled = useUiStore.getState().snapEnabled ? ctx.alt : !ctx.alt;
+  const s = snapDisabled
     ? null
     : snapToWall(
         planGeometry(projectStore.get().plan),
@@ -47,63 +54,79 @@ function update(ctx: ToolContext) {
   usePlaceState.setState(
     s
       ? { pos: { x: s.x, y: s.y }, rotation: s.rotation, snapped: true }
-      : { pos: ctx.point, rotation: usePlaceState.getState().snapped ? 0 : rotation, snapped: false },
+      : { pos: ctx.point, rotation: manualRotation, snapped: false },
   );
+}
+
+export function createPlacingInstance(
+  placing: NonNullable<ReturnType<typeof useUiStore.getState>['placing']>,
+  x: number,
+  y: number,
+  rotation: number,
+): Instance {
+  const id = newId('i');
+  if (placing.kind === 'closet') {
+    return {
+      id,
+      kind: 'closet',
+      defId: placing.defId,
+      x: Math.round(x),
+      y: Math.round(y),
+      rotation,
+    };
+  }
+  const t = getFurnitureType(placing.type)!;
+  return {
+    id,
+    kind: 'furniture',
+    type: t.id,
+    params: defaultParams(t.params) as Record<string, number>,
+    color: t.color,
+    x: Math.round(x),
+    y: Math.round(y),
+    rotation,
+  };
 }
 
 export const placeTool: PlanTool = {
   id: 'place',
   label: 'Place object',
   icon: 'plus',
-  hint: 'Click to place. It snaps against walls; Q/E rotates, Alt disables snapping, Esc cancels.',
+  hint: 'Click to place (Shift+click to place several). Q/E rotates, Alt toggles wall snapping, Esc cancels.',
   onMove: update,
-  onDown(ctx) {
+  onDown(ctx, e) {
     update(ctx);
     const { pos, rotation } = usePlaceState.getState();
     const placing = useUiStore.getState().placing;
     if (!pos || !placing) return;
-    const id = newId('i');
-    let inst: Instance;
-    if (placing.kind === 'closet')
-      inst = {
-        id,
-        kind: 'closet',
-        defId: placing.defId,
-        x: Math.round(pos.x),
-        y: Math.round(pos.y),
-        rotation,
-      };
-    else {
-      const t = getFurnitureType(placing.type)!;
-      inst = {
-        id,
-        kind: 'furniture',
-        type: t.id,
-        params: defaultParams(t.params) as Record<string, number>,
-        color: t.color,
-        x: Math.round(pos.x),
-        y: Math.round(pos.y),
-        rotation,
-      };
-    }
+    const inst = createPlacingInstance(placing, pos.x, pos.y, rotation);
     projectStore.update((d) => {
-      d.instances[id] = inst;
+      d.instances[inst.id] = inst;
     });
-    useUiStore.getState().set({ tool: 'select', placing: null, selection: { kind: 'instance', id } });
-    usePlaceState.setState({ pos: null, rotation: 0 });
+    if (e.shiftKey) {
+      useUiStore.getState().select({ kind: 'instance', id: inst.id });
+    } else {
+      useUiStore.getState().set({ tool: 'select', placing: null, selection: { kind: 'instance', id: inst.id } });
+      usePlaceState.setState({ pos: null, rotation: 0, manualRotation: 0, snapped: false });
+    }
   },
   onKey(e) {
-    if (e.key === 'q' || e.key === 'e') {
-      usePlaceState.setState((s) => ({
-        rotation: s.rotation + (e.key === 'e' ? 1 : -1) * (Math.PI / 2),
-        snapped: false,
-      }));
+    const k = e.key.toLowerCase();
+    if (k === 'q' || k === 'e') {
+      usePlaceState.setState((s) => {
+        const nextRot = s.rotation + (k === 'e' ? 1 : -1) * (Math.PI / 2);
+        return {
+          rotation: nextRot,
+          manualRotation: nextRot,
+          snapped: false,
+        };
+      });
       return true;
     }
     return false;
   },
   reset() {
-    usePlaceState.setState({ pos: null, rotation: 0 });
+    usePlaceState.setState({ pos: null, rotation: 0, manualRotation: 0, snapped: false });
   },
   Overlay({ mmPerPx }) {
     const { pos, rotation } = usePlaceState();

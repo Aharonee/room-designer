@@ -31,7 +31,7 @@ export const DoorSchema = z.object({
    * For pocket and barn doors `hinge` is the end the leaf slides toward and, for barn doors,
    * `swing` is the face it hangs on.
    */
-  operation: z.enum(['hinged', 'pocket', 'sliding', 'barn']).optional(),
+  operation: z.enum(['hinged', 'pocket', 'sliding', 'barn', 'opening']).optional(),
 });
 export const WindowSchema = z.object({
   id,
@@ -59,6 +59,7 @@ export const WallSchema = z.object({
   b: id,
   thickness: num,
   height: num,
+  color: z.string().optional(),
   features: z.array(WallFeatureSchema),
 });
 
@@ -80,6 +81,8 @@ export const PlanSchema = z.object({
       name: z.string(),
       /** Ceiling height; missing = the room's lowest wall. */
       ceiling: num.positive().optional(),
+      floor: z.string().optional(),
+      wallColor: z.string().optional(),
     }),
   ),
   /** Lowered-ceiling areas (optional, so older files still import). */

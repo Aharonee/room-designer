@@ -111,6 +111,10 @@ export function Elevation({
         if (drag) projectStore.end();
         setDrag(null);
       }}
+      onPointerCancel={() => {
+        if (drag) projectStore.end();
+        setDrag(null);
+      }}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) set({ closetSelection: null });
       }}

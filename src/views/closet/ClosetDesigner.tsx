@@ -191,7 +191,15 @@ export function ClosetDesigner() {
                 for (const [id, i] of Object.entries(p.instances))
                   if (i.kind === 'closet' && i.defId === def.id) delete p.instances[id];
               });
-              ui.set({ editingClosetId: 'new' });
+              const remaining = Object.keys(projectStore.get().closets);
+              const curSel = ui.selection;
+              const clearSel =
+                curSel?.kind === 'instance' && !projectStore.get().instances[curSel.id] ? null : curSel;
+              ui.set({
+                editingClosetId: remaining[0] ?? 'new',
+                closetSelection: null,
+                selection: clearSel,
+              });
             }}
           >
             <Icon name="trash" size={16} />

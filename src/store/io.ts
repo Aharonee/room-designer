@@ -4,6 +4,7 @@ import { cloneClosetDef } from '@/core/closet/ops';
 import { ImportError, migrateProject } from '@/core/model/migrations';
 import {
   ClosetDefSchema,
+  MaterialSchema,
   SCHEMA_VERSION,
   type ClosetDef,
   type Material,
@@ -44,7 +45,14 @@ export function pickFile(accept = '.json,application/json'): Promise<File | null
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
-    input.onchange = () => resolve(input.files?.[0] ?? null);
+    let settled = false;
+    const finish = (file: File | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(file);
+    };
+    input.onchange = () => finish(input.files?.[0] ?? null);
+    input.addEventListener('cancel', () => finish(null));
     input.click();
   });
 }
@@ -99,8 +107,12 @@ export async function importClosetFile(file: File): Promise<ClosetDef> {
   const parsed = ClosetDefSchema.safeParse(json.closet);
   if (!parsed.success) throw new ImportError('Closet design is invalid or from an incompatible version.');
   const def = cloneClosetDef(parsed.data, parsed.data.name);
+  const validMats = (Array.isArray(json.materials) ? json.materials : [])
+    .map((m) => MaterialSchema.safeParse(m))
+    .filter((r): r is { success: true; data: Material } => r.success)
+    .map((r) => r.data);
   useProjectStore.getState().update((d) => {
-    for (const m of json.materials ?? []) if (!d.materials[m.id]) d.materials[m.id] = m;
+    for (const m of validMats) if (!d.materials[m.id]) d.materials[m.id] = m;
     d.closets[def.id] = def;
   });
   return def;

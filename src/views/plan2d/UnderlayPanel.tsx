@@ -6,7 +6,7 @@ import { importUnderlay, removeUnderlay, updateUnderlay } from '@/store/underlay
 import { useUiStore } from '@/store/uiStore';
 import { Icon } from '@/ui/Icon';
 
-async function chooseImage() {
+export async function chooseUnderlayImage() {
   const file = await pickFile('image/*');
   if (!file) return;
   const ui = useUiStore.getState();
@@ -26,7 +26,7 @@ export function UnderlayPanel() {
     return (
       <div className="tool-options underlay-panel">
         <span className="muted">Trace over a floor plan drawing (PNG or JPG).</span>
-        <button className="btn small primary" onClick={() => void chooseImage()}>
+        <button className="btn small primary" onClick={() => void chooseUnderlayImage()}>
           <Icon name="upload" size={16} /> Import image…
         </button>
       </div>
@@ -72,12 +72,16 @@ export function UnderlayPanel() {
           value={u.opacity}
           aria-label="Image opacity"
           // One undo step per slider drag.
-          onPointerDown={() => projectStore.begin()}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            projectStore.begin();
+          }}
           onPointerUp={() => projectStore.end()}
+          onPointerCancel={() => projectStore.end()}
           onChange={(e) => updateUnderlay({ opacity: Number(e.target.value) })}
         />
       </label>
-      <button className="btn small" title="Replace the image" onClick={() => void chooseImage()}>
+      <button className="btn small" title="Replace the image" onClick={() => void chooseUnderlayImage()}>
         <Icon name="upload" size={16} />
       </button>
       <button

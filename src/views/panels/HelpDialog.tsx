@@ -3,20 +3,21 @@ import { Dialog } from '@/ui/Dialog';
 
 const SHORTCUTS: [string, string][] = [
   ['V', 'Select & move'],
-  ['W', 'Draw walls (Shift = 90°, Alt = no snap)'],
-  ['R', 'Rectangle room'],
+  ['W', 'Draw walls (type length + Enter, Shift = 90°, Alt = toggle snap)'],
+  ['R', 'Rectangle room (or enter exact inside dimensions)'],
   ['N', 'Niche (alcove)'],
   ['D / O / E', 'Door / window / recess'],
   ['C', 'Lowered ceiling area'],
   ['M', 'Measure'],
-  ['Q / E', 'Rotate selected object (or the one being placed)'],
+  ['Q / E', 'Rotate selected object (or drag the handle in front)'],
+  ['Shift+Click', 'Place multiple copies when placing an item'],
   ['Ctrl+D', 'Duplicate selected object'],
   ['Arrow keys', 'Nudge selection 10 mm (Shift = 100 mm)'],
   ['Delete', 'Delete selection'],
   ['Esc', 'Cancel / back to select'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
   ['Space + drag, middle drag', 'Pan the plan'],
-  ['Mouse wheel', 'Zoom'],
+  ['Mouse wheel / pinch', 'Zoom'],
   ['1 / 2 / 3 / 4', 'Plan / 3D / Split / Closet designer'],
 ];
 
@@ -25,28 +26,25 @@ export function HelpDialog() {
     <Dialog title="How to use" onClose={() => useUiStore.getState().set({ dialog: null })}>
       <ol className="help-steps">
         <li>
-          <strong>Have a drawing?</strong> Use the image button in the plan toolbar to put it under the plan,
-          then <em>Set scale</em> by dragging along a length you know and typing it. Trace the walls over it.
+          <strong>Start fast or trace a drawing:</strong> Pick an apartment or room template in{' '}
+          <em>Projects</em>, or import a floor plan image and <em>Set scale</em> along a known length.
         </li>
         <li>
-          <strong>Draw the room</strong> with the rectangle or wall tool. Click any length label to type an
-          exact value (e.g. <code>3.4m</code>, <code>340cm</code>, <code>3000+400</code>).
+          <strong>Draw walls & rooms:</strong> Use the rectangle or wall tool — while drawing walls, type an
+          exact length (<code>3.4m</code>, <code>340cm</code>, <code>300+40</code>) and press{' '}
+          <kbd>Enter</kbd>. Click any length label to resize from Start, Center, or End.
         </li>
         <li>
-          <strong>Shape it</strong>: drag walls and corners, add niches, doors (hinged, pocket, sliding or
-          barn), windows and recesses. Set a room's ceiling height by clicking the room, and draw lowered
-          ceilings (bulkheads) with the ceiling tool.
+          <strong>Shape & finish:</strong> Add niches, doors (hinged, pocket, sliding, barn or open archway),
+          windows and recesses. Click a room to pick floor finishes, wall colours and ceiling heights.
         </li>
         <li>
-          <strong>Design closets</strong> in the Closet designer: split sections into columns and rows, add
-          shelves, rails and drawers, choose doors.
+          <strong>Design closets & furnish:</strong> Build custom closets in the Closet designer, drag or
+          click furniture, kitchen cabinets, bathroom fixtures and appliances onto the plan.
         </li>
         <li>
-          <strong>Place them</strong>: they snap to walls and show red when they don't fit. “Fit to gap”
-          resizes a closet to fill a niche.
-        </li>
-        <li>
-          <strong>Check it in 3D</strong> — orbit, top view or walk through.
+          <strong>Verify & inspect in 3D:</strong> Live wall distances and fit checks highlight overlaps or
+          low bulkheads. Switch to 3D with Smart cutaway, Orbit, Top or Walk mode.
         </li>
       </ol>
       <h4>Shortcuts</h4>

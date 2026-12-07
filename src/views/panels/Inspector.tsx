@@ -1,27 +1,26 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { buildCloset } from '@/core/closet/generate';
 import { cloneClosetDef } from '@/core/closet/ops';
 import { getFurnitureType } from '@/core/furniture/catalog';
-import { add } from '@/core/math/vec';
 import type { CeilingZone, Door, DoorOperation, Project, Wall, WallFeature } from '@/core/model/schema';
-import { DOOR_OPERATIONS, doorOperation, slidingDoorProblem } from '@/core/plan/doors';
-import { moveCeilingZone, roomCeiling, zoneArea } from '@/core/plan/ceilings';
-import { checkFit, measureGap } from '@/core/placement/fit';
+import { checkAllProjectIssues, checkFit, findSnappedWall } from '@/core/placement/fit';
 import { instanceFootprint } from '@/core/placement/footprint';
+import { roomCeiling, zoneArea } from '@/core/plan/ceilings';
+import { DOOR_OPERATIONS, doorOperation, slidingDoorProblem } from '@/core/plan/doors';
+import { FLOOR_FINISHES, WALL_COLORS, getFloorFinish } from '@/core/plan/finishes';
 import { faceLength } from '@/core/plan/geometry';
 import {
+  clampFeatureHeights,
   clampFeatures,
   clampOffset,
-  deleteNode,
-  deleteWall,
+  featureOverlaps,
+  flipPlan,
   moveNode,
   setFaceLength,
   setWallLength,
   splitWall,
-  translateNodes,
 } from '@/core/plan/ops';
-import { newId } from '@/core/id';
 import { formatArea, formatLength } from '@/core/units';
-import { buildCloset } from '@/core/closet/generate';
 import { formatMoney, hasAnyPrice, projectCost } from '@/core/pricing/cost';
 import { usePlanGeometry, useProject } from '@/store/hooks';
 import { projectStore } from '@/store/projectStore';
@@ -29,88 +28,18 @@ import { useUiStore } from '@/store/uiStore';
 import { Field, LengthInput, NumberInput, ParamEditor, Segmented } from '@/ui/fields';
 import { Icon } from '@/ui/Icon';
 import { IssueList } from '@/ui/IssueList';
+import {
+  centerSelectionOnWall,
+  deleteSelection,
+  duplicateSelection,
+  fitSelectionToGap,
+  nudgeSelection,
+  rotateSelection,
+} from '../planActions';
 
-export function deleteSelection() {
-  const { selection, select } = useUiStore.getState();
-  if (!selection) return;
-  projectStore.update((d) => {
-    if (selection.kind === 'wall') deleteWall(d.plan, selection.id);
-    if (selection.kind === 'node') deleteNode(d.plan, selection.id);
-    if (selection.kind === 'instance') delete d.instances[selection.id];
-    if (selection.kind === 'ceiling' && d.plan.ceilings) delete d.plan.ceilings[selection.id];
-    if (selection.kind === 'feature') {
-      const w = d.plan.walls[selection.wallId];
-      if (w) w.features = w.features.filter((f) => f.id !== selection.id);
-    }
-  });
-  select(null);
-}
+export { deleteSelection, duplicateSelection, nudgeSelection, rotateSelection };
 
-/** Copy the selected object and put the copy flush against its right side. */
-export function duplicateSelection() {
-  const ui = useUiStore.getState();
-  const sel = ui.selection;
-  if (sel?.kind !== 'instance') return;
-  const project = projectStore.get();
-  const inst = project.instances[sel.id];
-  const fp = inst && instanceFootprint(project, inst);
-  if (!inst || !fp) return;
-  const id = newId('i');
-  const c = Math.cos(inst.rotation);
-  const s = Math.sin(inst.rotation);
-  projectStore.update((d) => {
-    d.instances[id] = {
-      ...structuredClone(inst),
-      id,
-      x: Math.round(inst.x + c * fp.w),
-      y: Math.round(inst.y + s * fp.w),
-    };
-  });
-  ui.select({ kind: 'instance', id });
-}
-
-/** Arrow-key nudge of the selected object, corner, wall or opening. */
-export function nudgeSelection(dx: number, dy: number) {
-  const sel = useUiStore.getState().selection;
-  if (!sel) return;
-  projectStore.update((d) => {
-    if (sel.kind === 'instance') {
-      const i = d.instances[sel.id];
-      if (i) {
-        i.x += dx;
-        i.y += dy;
-      }
-    } else if (sel.kind === 'ceiling') {
-      const z = d.plan.ceilings?.[sel.id];
-      if (z) moveCeilingZone(d.plan, sel.id, z.points, { x: dx, y: dy });
-    } else if (sel.kind === 'node') {
-      const n = d.plan.nodes[sel.id];
-      if (n) moveNode(d.plan, sel.id, { x: n.x + dx, y: n.y + dy });
-    } else if (sel.kind === 'wall') {
-      const w = d.plan.walls[sel.id];
-      if (w) translateNodes(d.plan, [w.a, w.b], { x: dx, y: dy });
-    } else if (sel.kind === 'feature') {
-      const w = d.plan.walls[sel.wallId];
-      const f = w?.features.find((x) => x.id === sel.id);
-      if (w && f) {
-        const a = d.plan.nodes[w.a]!;
-        const b = d.plan.nodes[w.b]!;
-        const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        const along = (dx * (b.x - a.x) + dy * (b.y - a.y)) / L;
-        f.offset = clampOffset(d.plan, sel.wallId, f.offset + along, f.width);
-      }
-    }
-  });
-}
-
-export function rotateSelection(delta: number) {
-  const sel = useUiStore.getState().selection;
-  if (sel?.kind !== 'instance') return;
-  projectStore.update((d) => {
-    const i = d.instances[sel.id];
-    if (i) i.rotation = (i.rotation + delta) % (2 * Math.PI);
-  });
-}
+const OBJECT_SWATCHES = ['#8a7560', '#c8a27a', '#6b7b8c', '#4f7f4a', '#e6e8eb', '#2e2f31', '#c9b9a3', '#a98258'];
 
 export function Inspector() {
   const selection = useUiStore((s) => s.selection);
@@ -138,6 +67,8 @@ function ProjectSummary({ project }: { project: Project }) {
         project.closets[id] ? buildCloset(project.closets[id]!, project.materials) : null,
       )
     : null;
+  const projectIssues = checkAllProjectIssues(project, geom);
+
   return (
     <>
       <h3>Project</h3>
@@ -159,16 +90,49 @@ function ProjectSummary({ project }: { project: Project }) {
           {cost.partial ? ' (partial)' : ''}
         </button>
       )}
+      {projectIssues.length > 0 && (
+        <>
+          <h4>Issues ({projectIssues.length})</h4>
+          <ul className="issue-summary-list">
+            {projectIssues.map((item, idx) => {
+              const first = item.issues[0]!;
+              return (
+                <li key={idx}>
+                  <button
+                    className={`issue-link ${first.level}`}
+                    onClick={() => useUiStore.getState().select(item.target)}
+                  >
+                    <Icon name="warn" size={14} />
+                    <span>
+                      <strong>{item.label}:</strong> {first.message}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
       {geom.rooms.length > 0 && (
-        <ul className="room-list">
-          {geom.rooms.map((r) => (
-            <li key={r.key}>
-              <button onClick={() => useUiStore.getState().select({ kind: 'room', key: r.key })}>
-                {r.name} <span className="muted">{formatArea(r.area)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <h4>Rooms</h4>
+          <ul className="room-list">
+            {geom.rooms.map((r) => {
+              const finish = getFloorFinish(project.plan.roomMeta[r.key]?.floor);
+              return (
+                <li key={r.key}>
+                  <button onClick={() => useUiStore.getState().select({ kind: 'room', key: r.key })}>
+                    <span className="room-item-name">
+                      <span className="swatch" style={{ background: finish.planColor }} />
+                      {r.name}
+                    </span>
+                    <span className="muted">{formatArea(r.area)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
       <h4>New walls</h4>
       <Field label="Thickness">
@@ -185,6 +149,36 @@ function ProjectSummary({ project }: { project: Project }) {
       <Field label="Grid">
         <LengthInput value={s.grid} min={1} max={1000} onChange={(v) => set({ grid: v })} />
       </Field>
+      {Object.keys(project.plan.nodes).length > 0 && (
+        <>
+          <h4>Plan</h4>
+          <div className="btn-row">
+            <button
+              className="btn small"
+              title="Mirror entire plan left-to-right"
+              onClick={() => projectStore.update((d) => flipPlan(d.plan, d.instances, 'horizontal'))}
+            >
+              <Icon name="flip" size={14} /> Flip H
+            </button>
+            <button
+              className="btn small"
+              title="Mirror entire plan top-to-bottom"
+              onClick={() => projectStore.update((d) => flipPlan(d.plan, d.instances, 'vertical'))}
+            >
+              <Icon name="flip" size={14} /> Flip V
+            </button>
+          </div>
+        </>
+      )}
+      <div className="btn-row">
+        <button className="link-btn" onClick={() => useUiStore.getState().set({ dialog: 'materials' })}>
+          Materials…
+        </button>
+        <span className="muted">·</span>
+        <button className="link-btn" onClick={() => useUiStore.getState().set({ dialog: 'pricing' })}>
+          Prices…
+        </button>
+      </div>
       <p className="muted small">
         Tip: select something in the plan to edit it. Lengths accept expressions like 2.4m, 120cm or 600+18.
       </p>
@@ -195,7 +189,7 @@ function ProjectSummary({ project }: { project: Project }) {
 function WallInspector({ id }: { id: string }) {
   const project = useProject();
   const geom = usePlanGeometry();
-  const [anchor, setAnchor] = useState<'a' | 'b'>('a');
+  const [anchor, setAnchor] = useState<'a' | 'b' | 'both'>('a');
   const w = project.plan.walls[id];
   const g = geom.walls[id];
   if (!w || !g) return null;
@@ -231,8 +225,9 @@ function WallInspector({ id }: { id: string }) {
           value={anchor}
           onChange={setAnchor}
           options={[
-            { value: 'a', label: 'Start fixed' },
-            { value: 'b', label: 'End fixed' },
+            { value: 'a', label: 'Start' },
+            { value: 'both', label: 'Center' },
+            { value: 'b', label: 'End' },
           ]}
         />
       </Field>
@@ -241,7 +236,13 @@ function WallInspector({ id }: { id: string }) {
           value={w.thickness}
           min={20}
           max={1000}
-          onChange={(v) => upd((d) => void (d.plan.walls[id]!.thickness = v))}
+          onChange={(v) =>
+            upd((d) => {
+              const dw = d.plan.walls[id]!;
+              dw.thickness = v;
+              clampFeatureHeights(dw);
+            })
+          }
         />
       </Field>
       <Field label="Height">
@@ -249,8 +250,37 @@ function WallInspector({ id }: { id: string }) {
           value={w.height}
           min={300}
           max={10000}
-          onChange={(v) => upd((d) => void (d.plan.walls[id]!.height = v))}
+          onChange={(v) =>
+            upd((d) => {
+              const dw = d.plan.walls[id]!;
+              dw.height = v;
+              clampFeatureHeights(dw);
+            })
+          }
         />
+      </Field>
+      <Field label="Accent wall colour">
+        <div className="swatch-grid">
+          {WALL_COLORS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`color-swatch ${w.color === c.color ? 'on' : ''}`}
+              style={{ background: c.color }}
+              title={c.label}
+              onClick={() => upd((d) => void (d.plan.walls[id]!.color = c.color))}
+            />
+          ))}
+          {w.color && (
+            <button
+              type="button"
+              className="link-btn small"
+              onClick={() => upd((d) => void delete d.plan.walls[id]!.color)}
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </Field>
       {w.features.length > 0 && (
         <>
@@ -261,7 +291,11 @@ function WallInspector({ id }: { id: string }) {
                 <button
                   onClick={() => useUiStore.getState().select({ kind: 'feature', wallId: id, id: f.id })}
                 >
-                  {f.type === 'door' && f.operation ? `${f.operation} door` : f.type}{' '}
+                  {f.type === 'door'
+                    ? doorOperation(f) === 'opening'
+                      ? 'Open archway'
+                      : `${doorOperation(f)} door`
+                    : f.type}{' '}
                   <span className="muted">{formatLength(f.width, project.settings.unit)}</span>
                 </button>
               </li>
@@ -272,9 +306,14 @@ function WallInspector({ id }: { id: string }) {
       <div className="btn-row">
         <button
           className="btn"
-          onClick={() =>
-            upd((d) => void splitWall(d.plan, id, { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 }))
-          }
+          onClick={() => {
+            let newId = '';
+            upd(
+              (d) =>
+                void (newId = splitWall(d.plan, id, { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 })),
+            );
+            if (newId) useUiStore.getState().select({ kind: 'node', id: newId });
+          }}
         >
           Split in half
         </button>
@@ -326,16 +365,30 @@ function FeatureInspector({ wallId, id }: { wallId: string; id: string }) {
   const f = w?.features.find((x) => x.id === id);
   const g = geom.walls[wallId];
   if (!w || !f || !g) return null;
-  const upd = (fn: (f: WallFeature) => void) =>
+  const upd = (fn: (f: WallFeature) => void) => {
+    let overlap = false;
     projectStore.update((d) => {
-      const df = d.plan.walls[wallId]!.features.find((x) => x.id === id)!;
-      fn(df);
-      df.offset = clampOffset(d.plan, wallId, df.offset, df.width);
+      const dw = d.plan.walls[wallId]!;
+      const idx = dw.features.findIndex((x) => x.id === id);
+      if (idx < 0) return;
+      const copy = { ...dw.features[idx]! };
+      fn(copy);
+      copy.offset = clampOffset(d.plan, wallId, copy.offset, copy.width);
+      if (featureOverlaps(dw, copy.offset, copy.width, id)) {
+        overlap = true;
+        return;
+      }
+      dw.features[idx] = copy;
       clampFeatures(d.plan, wallId);
+      clampFeatureHeights(dw);
     });
+    if (overlap) useUiStore.getState().showToast('Overlaps another opening on this wall', 'error');
+  };
   const title =
     f.type === 'door'
-      ? `${DOOR_OPERATIONS.find((o) => o.value === doorOperation(f))!.label} door`
+      ? doorOperation(f) === 'opening'
+        ? 'Open archway'
+        : `${DOOR_OPERATIONS.find((o) => o.value === doorOperation(f))!.label} door`
       : { window: 'Window', recess: 'Recess' }[f.type];
   return (
     <>
@@ -361,7 +414,7 @@ function FeatureInspector({ wallId, id }: { wallId: string; id: string }) {
           <LengthInput
             value={f.sill}
             min={0}
-            max={w.height}
+            max={Math.max(0, w.height - f.height)}
             onChange={(v) => upd((x) => void ((x as { sill: number }).sill = v))}
           />
         </Field>
@@ -371,7 +424,7 @@ function FeatureInspector({ wallId, id }: { wallId: string; id: string }) {
           <LengthInput
             value={f.depth}
             min={10}
-            max={w.thickness}
+            max={Math.max(10, w.thickness - 5)}
             onChange={(v) => upd((x) => void ((x as { depth: number }).depth = v))}
           />
         </Field>
@@ -392,17 +445,30 @@ function FeatureInspector({ wallId, id }: { wallId: string; id: string }) {
           onChange={(v) => upd((x) => void (x.offset = g.length - x.width - v))}
         />
       </Field>
-      {f.type === 'door' && <DoorControls door={f} wall={w} length={g.length} upd={upd} />}
-      {f.type === 'recess' && (
-        <button
-          className="btn"
-          onClick={() =>
-            upd((x) => void ((x as { side: string }).side = f.side === 'left' ? 'right' : 'left'))
-          }
-        >
-          Other wall face
-        </button>
+      {f.type === 'door' && (
+        <DoorControls
+          door={f}
+          wall={w}
+          length={g.length}
+          unit={project.settings.unit}
+          upd={upd}
+        />
       )}
+      <div className="btn-row">
+        <button className="btn" onClick={() => centerSelectionOnWall()}>
+          Center on wall
+        </button>
+        {f.type === 'recess' && (
+          <button
+            className="btn"
+            onClick={() =>
+              upd((x) => void ((x as { side: string }).side = f.side === 'left' ? 'right' : 'left'))
+            }
+          >
+            Other wall face
+          </button>
+        )}
+      </div>
       <button className="btn danger" onClick={deleteSelection}>
         <Icon name="trash" size={16} /> Delete
       </button>
@@ -414,16 +480,18 @@ function DoorControls({
   door,
   wall,
   length,
+  unit,
   upd,
 }: {
   door: Door;
   wall: Wall;
   length: number;
+  unit: 'mm' | 'cm';
   upd: (fn: (f: WallFeature) => void) => void;
 }) {
   const op = doorOperation(door);
   const setDoor = (fn: (d: Door) => void) => upd((x) => x.type === 'door' && fn(x));
-  const problem = slidingDoorProblem(wall, length, door);
+  const problem = slidingDoorProblem(wall, length, door, unit);
   const flip = () => setDoor((d) => void (d.hinge = d.hinge === 'start' ? 'end' : 'start'));
   const otherSide = () => setDoor((d) => void (d.swing = d.swing === 'left' ? 'right' : 'left'));
   return (
@@ -447,28 +515,30 @@ function DoorControls({
         </select>
       </Field>
       {problem && <IssueList issues={[{ level: 'warning', message: problem }]} okText="" />}
-      <div className="btn-row">
-        {op === 'hinged' && (
-          <>
+      {(op === 'hinged' || op === 'pocket' || op === 'barn') && (
+        <div className="btn-row">
+          {op === 'hinged' && (
+            <>
+              <button className="btn" onClick={flip}>
+                <Icon name="flip" size={16} /> Flip hinge
+              </button>
+              <button className="btn" onClick={otherSide}>
+                Swing side
+              </button>
+            </>
+          )}
+          {(op === 'pocket' || op === 'barn') && (
             <button className="btn" onClick={flip}>
-              <Icon name="flip" size={16} /> Flip hinge
+              <Icon name="flip" size={16} /> Slide the other way
             </button>
+          )}
+          {op === 'barn' && (
             <button className="btn" onClick={otherSide}>
-              Swing side
+              Other wall face
             </button>
-          </>
-        )}
-        {(op === 'pocket' || op === 'barn') && (
-          <button className="btn" onClick={flip}>
-            <Icon name="flip" size={16} /> Slide the other way
-          </button>
-        )}
-        {op === 'barn' && (
-          <button className="btn" onClick={otherSide}>
-            Other wall face
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -476,6 +546,10 @@ function DoorControls({
 function CeilingInspector({ id }: { id: string }) {
   const project = useProject();
   const z = project.plan.ceilings?.[id];
+  const [name, setName] = useState(z?.name ?? '');
+  useEffect(() => {
+    if (z) setName(z.name);
+  }, [z]);
   if (!z) return null;
   const upd = (fn: (z: CeilingZone) => void) =>
     projectStore.update((d) => {
@@ -490,9 +564,9 @@ function CeilingInspector({ id }: { id: string }) {
       <h3>Lowered ceiling</h3>
       <Field label="Name">
         <input
-          defaultValue={z.name}
-          key={id}
-          onBlur={(e) => upd((x) => void (x.name = e.target.value || 'Lowered ceiling'))}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => upd((x) => void (x.name = name.trim() || 'Lowered ceiling'))}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === 'Enter') e.currentTarget.blur();
@@ -534,6 +608,10 @@ function RoomInspector({ roomKey }: { roomKey: string }) {
   const project = useProject();
   const geom = usePlanGeometry();
   const room = geom.roomByKey[roomKey];
+  const [name, setName] = useState(room?.name ?? '');
+  useEffect(() => {
+    if (room) setName(room.name);
+  }, [room]);
   if (!room) return <p className="muted">Room no longer exists.</p>;
   const meta = project.plan.roomMeta[roomKey];
   const wallCeiling = Math.min(...room.wallIds.map((id) => project.plan.walls[id]?.height ?? Infinity));
@@ -543,16 +621,22 @@ function RoomInspector({ roomKey }: { roomKey: string }) {
     const b = room.polygon[(i + 1) % room.polygon.length]!;
     perimeter += Math.hypot(b.x - a.x, b.y - a.y);
   }
+  const activeFloor = getFloorFinish(meta?.floor).id;
+  const activeWallColor = meta?.wallColor ?? WALL_COLORS[0]!.color;
   return (
     <>
       <h3>Room</h3>
       <Field label="Name">
         <input
-          defaultValue={room.name}
-          key={room.key}
-          onBlur={(e) =>
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() =>
             projectStore.update(
-              (d) => void (d.plan.roomMeta[roomKey] = { ...d.plan.roomMeta[roomKey], name: e.target.value }),
+              (d) =>
+                void (d.plan.roomMeta[roomKey] = {
+                  ...d.plan.roomMeta[roomKey],
+                  name: name.trim() || room.name,
+                }),
             )
           }
           onKeyDown={(e) => {
@@ -561,27 +645,90 @@ function RoomInspector({ roomKey }: { roomKey: string }) {
           }}
         />
       </Field>
+      <Field label="Floor finish">
+        <div className="swatch-grid">
+          {FLOOR_FINISHES.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`finish-chip ${activeFloor === f.id ? 'on' : ''}`}
+              title={f.label}
+              onClick={() =>
+                projectStore.update(
+                  (d) =>
+                    void (d.plan.roomMeta[roomKey] = {
+                      name: d.plan.roomMeta[roomKey]?.name ?? room.name,
+                      ...d.plan.roomMeta[roomKey],
+                      floor: f.id,
+                    }),
+                )
+              }
+            >
+              <span className="swatch" style={{ background: f.color3d }} />
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Wall colour">
+        <div className="swatch-grid">
+          {WALL_COLORS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`color-swatch ${activeWallColor === c.color ? 'on' : ''}`}
+              style={{ background: c.color }}
+              title={c.label}
+              onClick={() =>
+                projectStore.update(
+                  (d) =>
+                    void (d.plan.roomMeta[roomKey] = {
+                      name: d.plan.roomMeta[roomKey]?.name ?? room.name,
+                      ...d.plan.roomMeta[roomKey],
+                      wallColor: c.color,
+                    }),
+                )
+              }
+            />
+          ))}
+        </div>
+      </Field>
       <Field
         label="Ceiling height"
         hint={
           meta?.ceiling ? undefined : 'Set by the lowest wall. Use “Lowered ceiling area” for part of a room.'
         }
       >
-        <LengthInput
-          value={roomCeiling(project.plan, room)}
-          min={1000}
-          max={Math.max(6000, wallCeiling)}
-          onChange={(v) =>
-            projectStore.update(
-              (d) =>
-                void (d.plan.roomMeta[roomKey] = {
-                  name: d.plan.roomMeta[roomKey]?.name ?? room.name,
-                  ...d.plan.roomMeta[roomKey],
-                  ceiling: Math.round(v),
-                }),
-            )
-          }
-        />
+        <div className="row">
+          <LengthInput
+            value={roomCeiling(project.plan, room)}
+            min={1000}
+            max={Math.max(6000, wallCeiling)}
+            onChange={(v) =>
+              projectStore.update(
+                (d) =>
+                  void (d.plan.roomMeta[roomKey] = {
+                    name: d.plan.roomMeta[roomKey]?.name ?? room.name,
+                    ...d.plan.roomMeta[roomKey],
+                    ceiling: Math.round(v),
+                  }),
+              )
+            }
+          />
+          {meta?.ceiling !== undefined && (
+            <button
+              className="btn small"
+              title="Use wall heights again"
+              onClick={() =>
+                projectStore.update((d) => {
+                  if (d.plan.roomMeta[roomKey]) delete d.plan.roomMeta[roomKey]!.ceiling;
+                })
+              }
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </Field>
       <div className="stats">
         <div>
@@ -608,36 +755,17 @@ function InstanceInspector({ id }: { id: string }) {
     inst.kind === 'closet'
       ? Object.values(project.instances).filter((i) => i.kind === 'closet' && i.defId === inst.defId).length
       : 0;
-
-  const fitToGap = () => {
-    const gap = measureGap(project, geom, inst);
-    if (!gap || !fp) return ui.showToast('No walls or objects found on both sides', 'error');
-    const width = Math.floor(gap.left + gap.right - 2 * 5);
-    if (width < 200) return ui.showToast('Gap is too narrow', 'error');
-    projectStore.update((d) => {
-      const di = d.instances[id]!;
-      const pos = add({ x: di.x, y: di.y }, gap.shift);
-      di.x = Math.round(pos.x);
-      di.y = Math.round(pos.y);
-      if (di.kind === 'closet') {
-        const def = d.closets[di.defId]!;
-        if (users > 1) {
-          const copy = cloneClosetDef(def, `${def.name} ${formatLength(width, unit)}`);
-          copy.width = width;
-          d.closets[copy.id] = copy;
-          di.defId = copy.id;
-        } else def.width = width;
-      } else di.params.width = width;
-    });
-    ui.showToast(`Resized to ${formatLength(width, unit)}${users > 1 ? ' (as a new design copy)' : ''}`);
-  };
+  const furnType = inst.kind === 'furniture' ? getFurnitureType(inst.type) : undefined;
+  const snapped = fp ? findSnappedWall(geom, inst, fp) : null;
 
   return (
     <>
       <h3>{fp?.label ?? 'Object'}</h3>
       {fp && (
         <p className="muted small">
-          {formatLength(fp.w, unit, false)} × {formatLength(fp.d, unit, false)} × {formatLength(fp.h, unit)}
+          {formatLength(fp.w, unit, false)} × {formatLength(fp.d, unit, false)} ×{' '}
+          {formatLength(fp.h - fp.bottom, unit)}
+          {fp.bottom > 0 ? ` · ${formatLength(fp.bottom, unit)} above floor` : ''}
         </p>
       )}
       <IssueList issues={issues} okText="Fits" />
@@ -651,9 +779,14 @@ function InstanceInspector({ id }: { id: string }) {
         <button className="btn" title="Duplicate (Ctrl+D)" onClick={duplicateSelection}>
           <Icon name="duplicate" size={16} />
         </button>
-        <button className="btn" title="Resize width to fill the gap between walls/objects" onClick={fitToGap}>
+        <button className="btn" title="Resize width to fill the gap between walls/objects" onClick={fitSelectionToGap}>
           <Icon name="magnet" size={16} /> Fit to gap
         </button>
+        {snapped && (
+          <button className="btn" title="Center along this wall" onClick={() => centerSelectionOnWall()}>
+            Center on wall
+          </button>
+        )}
       </div>
       <Field label="Rotation">
         <NumberInput
@@ -712,8 +845,29 @@ function InstanceInspector({ id }: { id: string }) {
       )}
       {inst.kind === 'furniture' && (
         <>
+          {furnType?.presets && (
+            <Field label="Size presets">
+              <div className="preset-row">
+                {furnType.presets.map((pr) => (
+                  <button
+                    key={pr.label}
+                    type="button"
+                    className="btn small"
+                    onClick={() =>
+                      projectStore.update((d) => {
+                        const di = d.instances[id];
+                        if (di?.kind === 'furniture') Object.assign(di.params, pr.params);
+                      })
+                    }
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+              </div>
+            </Field>
+          )}
           <ParamEditor
-            defs={getFurnitureType(inst.type)?.params ?? []}
+            defs={furnType?.params ?? []}
             values={inst.params}
             onChange={(k, v) =>
               projectStore.update(
@@ -722,15 +876,30 @@ function InstanceInspector({ id }: { id: string }) {
             }
           />
           <Field label="Colour">
-            <input
-              type="color"
-              value={inst.color}
-              onChange={(e) =>
-                projectStore.update(
-                  (d) => void ((d.instances[id] as { color: string }).color = e.target.value),
-                )
-              }
-            />
+            <div className="swatch-grid">
+              {OBJECT_SWATCHES.map((col) => (
+                <button
+                  key={col}
+                  type="button"
+                  className={`color-swatch ${inst.color.toLowerCase() === col ? 'on' : ''}`}
+                  style={{ background: col }}
+                  onClick={() =>
+                    projectStore.update(
+                      (d) => void ((d.instances[id] as { color: string }).color = col),
+                    )
+                  }
+                />
+              ))}
+              <input
+                type="color"
+                value={inst.color}
+                onChange={(e) =>
+                  projectStore.update(
+                    (d) => void ((d.instances[id] as { color: string }).color = e.target.value),
+                  )
+                }
+              />
+            </div>
           </Field>
         </>
       )}

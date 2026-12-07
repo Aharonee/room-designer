@@ -5,7 +5,8 @@ import { add, dot, projectOnSegment, scale, sub, type Vec2 } from '@/core/math/v
 import type { DoorOperation, WallFeature } from '@/core/model/schema';
 import { DOOR_OPERATIONS } from '@/core/plan/doors';
 import { planGeometry, type WallGeom } from '@/core/plan/geometry';
-import { insertNiche } from '@/core/plan/ops';
+import { featureOverlaps, insertNiche, wallInnerSpan } from '@/core/plan/ops';
+import { formatLength } from '@/core/units';
 import { projectStore } from '@/store/projectStore';
 import { useUiStore, type LengthToolOption, type PlanToolId } from '@/store/uiStore';
 import { Field, LengthInput } from '@/ui/fields';
@@ -32,7 +33,7 @@ const widthKey: Record<Kind, LengthToolOption> = {
 function findHover(ctx: ToolContext, kind: Kind): Hover | null {
   const plan = projectStore.get().plan;
   const geom = planGeometry(plan);
-  const width = useUiStore.getState().toolOptions[widthKey[kind]];
+  const rawWidth = useUiStore.getState().toolOptions[widthKey[kind]];
   let best: { g: WallGeom; t: number; d: number } | null = null;
   for (const g of Object.values(geom.walls)) {
     const pr = projectOnSegment(ctx.point, g.a, g.b);
@@ -41,10 +42,15 @@ function findHover(ctx: ToolContext, kind: Kind): Hover | null {
   }
   if (!best) return null;
   const { g } = best;
+  // A niche's return walls eat half a wall thickness on each side, so centre-line width is clearWidth + t.
+  const width = kind === 'niche' ? rawWidth + g.thickness : rawWidth;
   if (g.length < width + 20) return null;
+  const [innerLo, innerHi] = wallInnerSpan(geom, g.id);
   const minMargin = kind === 'niche' ? g.thickness / 2 + 10 : 0;
+  const lo = Math.max(minMargin, innerHi - innerLo >= width ? innerLo : 0);
+  const hi = Math.min(g.length - width - minMargin, innerHi - innerLo >= width ? innerHi - width : g.length - width);
   let offset = Math.round((best.t * g.length - width / 2) / 10) * 10;
-  offset = Math.max(minMargin, Math.min(g.length - width - minMargin, offset));
+  offset = Math.max(lo, Math.min(Math.max(lo, hi), offset));
   const side = dot(sub(ctx.point, g.a), g.normal) >= 0 ? 1 : -1;
   return { wallId: g.id, offset, width, cursorSide: side };
 }
@@ -54,10 +60,16 @@ function commit(kind: Kind, h: Hover) {
   const project = projectStore.get();
   const wall = project.plan.walls[h.wallId];
   if (!wall) return;
+  if (featureOverlaps(wall, h.offset, h.width)) {
+    useUiStore.getState().showToast('Overlaps another opening on this wall', 'error');
+    return;
+  }
   if (kind === 'niche') {
+    let created: string[] | null = null;
     projectStore.update((d) => {
-      insertNiche(d.plan, h.wallId, h.offset + h.width / 2, h.width, o.nicheDepth, -h.cursorSide as 1 | -1);
+      created = insertNiche(d.plan, h.wallId, h.offset + h.width / 2, h.width, o.nicheDepth, -h.cursorSide as 1 | -1);
     });
+    if (!created) useUiStore.getState().showToast('Could not create niche here', 'error');
     useUiStore.getState().select(null);
     return;
   }
@@ -69,29 +81,31 @@ function commit(kind: Kind, h: Hover) {
       type: 'door',
       offset: h.offset,
       width: h.width,
-      height: 2050,
+      height: Math.min(2050, wall.height),
       hinge: 'start',
       swing: h.cursorSide > 0 ? 'left' : 'right',
       ...(o.doorOperation !== 'hinged' && { operation: o.doorOperation }),
     };
   else if (kind === 'window')
-    f = { id, type: 'window', offset: h.offset, width: h.width, height: 1300, sill: 850 };
+    f = {
+      id,
+      type: 'window',
+      offset: h.offset,
+      width: h.width,
+      height: Math.min(1300, Math.max(200, wall.height - 200)),
+      sill: Math.min(850, Math.max(0, wall.height - 1300)),
+    };
   else
     f = {
       id,
       type: 'recess',
       offset: h.offset,
       width: h.width,
-      height: o.recessHeight,
-      sill: o.recessSill,
+      height: Math.min(o.recessHeight, wall.height),
+      sill: Math.min(o.recessSill, Math.max(0, wall.height - o.recessHeight)),
       depth: Math.min(o.recessDepth, wall.thickness - 10),
       side: h.cursorSide > 0 ? 'left' : 'right',
     };
-  // Don't overlap existing openings.
-  if (wall.features.some((x) => f.offset < x.offset + x.width && x.offset < f.offset + f.width)) {
-    useUiStore.getState().showToast('Overlaps another opening on this wall', 'error');
-    return;
-  }
   projectStore.update((d) => {
     d.plan.walls[h.wallId]!.features.push(f);
   });
@@ -118,7 +132,8 @@ function makeTool(
     Overlay({ mmPerPx }) {
       const hover = useFeatureHover((s) => s.hover);
       const opts = useUiStore((s) => s.toolOptions);
-      const g = hover && planGeometry(projectStore.get().plan).walls[hover.wallId];
+      const project = projectStore.get();
+      const g = hover && planGeometry(project.plan).walls[hover.wallId];
       if (!hover || !g) return null;
       const p0 = add(g.a, scale(g.dir, hover.offset));
       const p1 = add(p0, scale(g.dir, hover.width));
@@ -145,6 +160,13 @@ function makeTool(
                 add(p1, scale(n, t / 2)),
                 add(p0, scale(n, t / 2)),
               ];
+      const fs = 11 * mmPerPx;
+      const leftPos = add(add(g.a, scale(g.dir, hover.offset / 2)), scale(n, t / 2 + 14 * mmPerPx));
+      const rightDist = Math.max(0, g.length - hover.offset - hover.width);
+      const rightPos = add(
+        add(g.a, scale(g.dir, hover.offset + hover.width + rightDist / 2)),
+        scale(n, t / 2 + 14 * mmPerPx),
+      );
       return (
         <g className="tool-overlay">
           <polygon
@@ -152,6 +174,30 @@ function makeTool(
             points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
             strokeWidth={1.5 * mmPerPx}
           />
+          {hover.offset >= 50 && (
+            <text
+              className="preview-label"
+              x={leftPos.x}
+              y={leftPos.y}
+              fontSize={fs}
+              textAnchor="middle"
+              dominantBaseline="central"
+            >
+              {formatLength(hover.offset, project.settings.unit)}
+            </text>
+          )}
+          {rightDist >= 50 && (
+            <text
+              className="preview-label"
+              x={rightPos.x}
+              y={rightPos.y}
+              fontSize={fs}
+              textAnchor="middle"
+              dominantBaseline="central"
+            >
+              {formatLength(rightDist, project.settings.unit)}
+            </text>
+          )}
         </g>
       );
     },
@@ -201,11 +247,11 @@ export const nicheTool = makeTool(
     label: 'Niche (alcove)',
     icon: 'niche',
     shortcut: 'N',
-    hint: 'Click a wall from the room side to push a full-height niche outward.',
+    hint: 'Click a wall from the room side to push a full-height niche outward with exact inside width.',
   },
   () => (
     <>
-      <OptionField k="nicheWidth" label="Width" />
+      <OptionField k="nicheWidth" label="Inside width" />
       <OptionField k="nicheDepth" label="Depth" />
     </>
   ),

@@ -1,13 +1,13 @@
 /** Render layers of the 2D plan. All coordinates are plan millimetres. */
 import { memo } from 'react';
-import { checkFit } from '@/core/placement/fit';
-import { clearanceCorners, instanceFootprint } from '@/core/placement/footprint';
 import { getFurnitureType } from '@/core/furniture/catalog';
-import { resolveParams } from '@/core/params';
-import { add, mid, scale, type Vec2 } from '@/core/math/vec';
+import { add, mid, polygonCentroid, scale, type Vec2 } from '@/core/math/vec';
 import type { Instance, Plan, Project, Underlay, WallFeature } from '@/core/model/schema';
-import { polygonCentroid } from '@/core/math/vec';
+import { resolveParams } from '@/core/params';
+import { checkFit, measureWallDistances } from '@/core/placement/fit';
+import { clearanceCorners, instanceFootprint } from '@/core/placement/footprint';
 import { BARN_GAP, doorOperation } from '@/core/plan/doors';
+import { getFloorFinish } from '@/core/plan/finishes';
 import { faceLength, type PlanGeometry, type WallGeom } from '@/core/plan/geometry';
 import { formatArea, formatLength } from '@/core/units';
 import type { Selection } from '@/store/uiStore';
@@ -16,9 +16,11 @@ const pts = (p: Vec2[]) => p.map((q) => `${q.x},${q.y}`).join(' ');
 const deg = (rad: number) => (rad * 180) / Math.PI;
 
 export const RoomsLayer = memo(function RoomsLayer({
+  plan,
   geom,
   selection,
 }: {
+  plan: Plan;
   geom: PlanGeometry;
   selection: Selection;
 }) {
@@ -26,14 +28,25 @@ export const RoomsLayer = memo(function RoomsLayer({
     <g className="rooms">
       {geom.rooms.map((r) => {
         const sel = selection?.kind === 'room' && selection.key === r.key;
+        const finish = getFloorFinish(plan.roomMeta[r.key]?.floor);
+        const hasPattern = finish.pattern === 'plank' || finish.pattern === 'tile';
         return (
-          <polygon
-            key={r.key}
-            className={`room ${sel ? 'selected' : ''}`}
-            points={pts(r.polygon)}
-            data-hit="room"
-            data-id={r.key}
-          />
+          <g key={r.key}>
+            <polygon
+              className={`room ${sel ? 'selected' : ''}`}
+              style={sel ? undefined : { fill: finish.planColor }}
+              points={pts(r.polygon)}
+              data-hit="room"
+              data-id={r.key}
+            />
+            {hasPattern && (
+              <polygon
+                className="room-pattern"
+                points={pts(r.polygon)}
+                fill={`url(#floor-${finish.pattern})`}
+              />
+            )}
+          </g>
         );
       })}
     </g>
@@ -61,6 +74,9 @@ export const CeilingsLayer = memo(function CeilingsLayer({
       {zones.map(([id, z]) => {
         const sel = selection?.kind === 'ceiling' && selection.id === id;
         const c = polygonCentroid(z.points);
+        const minY = Math.min(...z.points.map((p) => p.y));
+        const maxY = Math.max(...z.points.map((p) => p.y));
+        const labelY = maxY - minY > 80 * px ? minY + (maxY - minY) * 0.25 : c.y;
         const hit = interactive ? { 'data-hit': 'ceiling', 'data-id': id } : {};
         return (
           <g key={id} className={`ceiling-zone ${sel ? 'selected' : ''}`}>
@@ -75,7 +91,7 @@ export const CeilingsLayer = memo(function CeilingsLayer({
             <text
               className="ceiling-label"
               x={c.x}
-              y={c.y}
+              y={labelY}
               fontSize={11 * px}
               textAnchor="middle"
               dominantBaseline="central"
@@ -226,6 +242,43 @@ function FeatureShape({
     );
   }
   const op = doorOperation(f);
+  if (op === 'opening') {
+    return (
+      <g className={`${cls} opening-arch`} {...hit}>
+        <polygon className="opening" points={pts(opening)} />
+        <line
+          x1={at(s0, -t / 2).x}
+          y1={at(s0, -t / 2).y}
+          x2={at(s1, -t / 2).x}
+          y2={at(s1, -t / 2).y}
+          strokeWidth={px}
+          strokeDasharray={`${4 * px} ${3 * px}`}
+        />
+        <line
+          x1={at(s0, t / 2).x}
+          y1={at(s0, t / 2).y}
+          x2={at(s1, t / 2).x}
+          y2={at(s1, t / 2).y}
+          strokeWidth={px}
+          strokeDasharray={`${4 * px} ${3 * px}`}
+        />
+        <line
+          x1={at(s0, -t / 2).x}
+          y1={at(s0, -t / 2).y}
+          x2={at(s0, t / 2).x}
+          y2={at(s0, t / 2).y}
+          strokeWidth={2 * px}
+        />
+        <line
+          x1={at(s1, -t / 2).x}
+          y1={at(s1, -t / 2).y}
+          x2={at(s1, t / 2).x}
+          y2={at(s1, t / 2).y}
+          strokeWidth={2 * px}
+        />
+      </g>
+    );
+  }
   if (op === 'sliding') {
     // Two panels on parallel tracks, overlapping in the middle.
     const m = (s0 + s1) / 2;
@@ -444,12 +497,14 @@ function InstanceShape({
   geom,
   inst,
   selected,
+  interactive,
   px,
 }: {
   project: Project;
   geom: PlanGeometry;
   inst: Instance;
   selected: boolean;
+  interactive: boolean;
   px: number;
 }) {
   const fp = instanceFootprint(project, inst);
@@ -516,6 +571,10 @@ function InstanceShape({
         );
     });
   }
+  const labelWidth = inst.kind === 'closet' ? Math.max(w * 0.56, w - 40 * px) : w * 0.85;
+  const fs = Math.min(11 * px, Math.max(4 * px, d / 4), Math.max(4 * px, labelWidth / Math.max(1, fp.label.length * 0.56)));
+  const maxChars = Math.max(3, Math.floor((labelWidth * 1.02) / Math.max(1, fs * 0.56)));
+  const labelText = fp.label.length > maxChars ? `${fp.label.slice(0, maxChars - 1)}…` : fp.label;
   return (
     <g className={`instance ${inst.kind} ${selected ? 'selected' : ''} fit-${status}`}>
       {clr && (
@@ -548,12 +607,35 @@ function InstanceShape({
             x={0}
             y={0}
             transform={Math.cos(inst.rotation) < -0.01 ? 'rotate(180)' : undefined}
-            fontSize={Math.min(11 * px, d / 4, (w * 0.9) / Math.max(1, fp.label.length * 0.58))}
+            fontSize={fs}
             textAnchor="middle"
             dominantBaseline="central"
           >
-            {fp.label}
+            {labelText}
           </text>
+        )}
+        {status !== 'ok' && (
+          <circle
+            className={`status-dot ${status}`}
+            cx={w / 2 - 4 * px}
+            cy={-d / 2 + 4 * px}
+            r={3.5 * px}
+            data-export="skip"
+          />
+        )}
+        {selected && interactive && (
+          <g className="rotate-handle-group" data-export="skip">
+            <line x1={0} y1={d / 2} x2={0} y2={d / 2 + 22 * px} strokeWidth={1.5 * px} />
+            <circle
+              className="rotate-handle"
+              cx={0}
+              cy={d / 2 + 22 * px}
+              r={6 * px}
+              strokeWidth={1.5 * px}
+              data-hit="rotate-handle"
+              data-id={inst.id}
+            />
+          </g>
         )}
       </g>
     </g>
@@ -566,11 +648,13 @@ export const InstancesLayer = memo(function InstancesLayer({
   project,
   geom,
   selection,
+  interactive,
   px,
 }: {
   project: Project;
   geom: PlanGeometry;
   selection: Selection;
+  interactive: boolean;
   px: number;
 }) {
   const list = Object.values(project.instances).sort(
@@ -585,9 +669,110 @@ export const InstancesLayer = memo(function InstancesLayer({
           geom={geom}
           inst={inst}
           px={px}
+          interactive={interactive}
           selected={selection?.kind === 'instance' && selection.id === inst.id}
         />
       ))}
     </g>
   );
+});
+
+/** Live wall-clearance and opening-offset dimension guides for the currently selected item. */
+export const ClearanceGuidesLayer = memo(function ClearanceGuidesLayer({
+  project,
+  geom,
+  selection,
+  px,
+}: {
+  project: Project;
+  geom: PlanGeometry;
+  selection: Selection;
+  px: number;
+}) {
+  if (!selection) return null;
+  const unit = project.settings.unit;
+  const fs = 10 * px;
+  if (selection.kind === 'instance') {
+    const inst = project.instances[selection.id];
+    const fp = inst && instanceFootprint(project, inst);
+    if (!inst || !fp) return null;
+    const guides = measureWallDistances(geom, inst, fp);
+    return (
+      <g className="clear-guides" data-export="skip">
+        {guides.map((g, i) => {
+          const m = mid(g.from, g.to);
+          const txt = formatLength(g.dist, unit);
+          return (
+            <g key={i}>
+              <line
+                x1={g.from.x}
+                y1={g.from.y}
+                x2={g.to.x}
+                y2={g.to.y}
+                strokeWidth={px}
+                strokeDasharray={`${4 * px} ${3 * px}`}
+              />
+              <rect
+                x={m.x - txt.length * fs * 0.31 - 3 * px}
+                y={m.y - fs * 0.72}
+                width={txt.length * fs * 0.62 + 6 * px}
+                height={fs * 1.44}
+                rx={3 * px}
+              />
+              <text x={m.x} y={m.y} fontSize={fs} textAnchor="middle" dominantBaseline="central">
+                {txt}
+              </text>
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+  if (selection.kind === 'feature') {
+    const w = project.plan.walls[selection.wallId];
+    const g = geom.walls[selection.wallId];
+    const f = w?.features.find((x) => x.id === selection.id);
+    if (!w || !g || !f) return null;
+    const sideSign = g.leftRoom ? 1 : -1;
+    const off = scale(g.normal, sideSign * (g.thickness / 2 + 26 * px));
+    const pStart = add(g.a, off);
+    const pF0 = add(add(g.a, scale(g.dir, f.offset)), off);
+    const pF1 = add(add(g.a, scale(g.dir, f.offset + f.width)), off);
+    const pEnd = add(g.b, off);
+    const rem = Math.max(0, g.length - f.offset - f.width);
+    const segs = [
+      ...(f.offset >= 20 ? [{ a: pStart, b: pF0, txt: formatLength(f.offset, unit) }] : []),
+      ...(rem >= 20 ? [{ a: pF1, b: pEnd, txt: formatLength(rem, unit) }] : []),
+    ];
+    return (
+      <g className="clear-guides" data-export="skip">
+        {segs.map((s, i) => {
+          const m = mid(s.a, s.b);
+          return (
+            <g key={i}>
+              <line
+                x1={s.a.x}
+                y1={s.a.y}
+                x2={s.b.x}
+                y2={s.b.y}
+                strokeWidth={px}
+                strokeDasharray={`${4 * px} ${3 * px}`}
+              />
+              <rect
+                x={m.x - s.txt.length * fs * 0.31 - 3 * px}
+                y={m.y - fs * 0.72}
+                width={s.txt.length * fs * 0.62 + 6 * px}
+                height={fs * 1.44}
+                rx={3 * px}
+              />
+              <text x={m.x} y={m.y} fontSize={fs} textAnchor="middle" dominantBaseline="central">
+                {s.txt}
+              </text>
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+  return null;
 });

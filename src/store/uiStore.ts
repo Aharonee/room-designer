@@ -51,12 +51,15 @@ interface Prefs {
   view: ViewId;
   showDims: boolean;
   dollhouse: boolean;
+  autoCutaway: boolean;
 }
 
 interface UiState extends Prefs {
   tool: PlanToolId;
   selection: Selection;
   placing: Placing;
+  snapEnabled: boolean;
+  cameraResetNonce: number;
   toolOptions: ToolOptions;
   cameraMode: CameraMode;
   editingClosetId: string | null;
@@ -85,10 +88,13 @@ export const useUiStore = create<UiState>()((set) => ({
   view: 'plan',
   showDims: true,
   dollhouse: false,
+  autoCutaway: false,
   ...loadPrefs(),
   tool: 'select',
   selection: null,
   placing: null,
+  snapEnabled: true,
+  cameraResetNonce: 0,
   toolOptions: {
     nicheWidth: 800,
     nicheDepth: 300,
@@ -108,7 +114,7 @@ export const useUiStore = create<UiState>()((set) => ({
   dialog: null,
   toast: null,
   set: (patch) => set(patch),
-  setTool: (tool) => set({ tool, placing: tool === 'place' ? undefined : null }),
+  setTool: (tool) => set((s) => ({ tool, placing: tool === 'place' ? s.placing : null })),
   select: (selection) => set({ selection }),
   showToast(message, level = 'info') {
     clearTimeout(toastTimer);
@@ -121,7 +127,12 @@ useUiStore.subscribe((s) => {
   try {
     localStorage.setItem(
       PREFS_KEY,
-      JSON.stringify({ view: s.view, showDims: s.showDims, dollhouse: s.dollhouse }),
+      JSON.stringify({
+        view: s.view,
+        showDims: s.showDims,
+        dollhouse: s.dollhouse,
+        autoCutaway: s.autoCutaway,
+      }),
     );
   } catch {
     /* storage unavailable — preferences just won't persist */

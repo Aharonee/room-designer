@@ -1,28 +1,66 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { useUiStore, type PlanToolId, type ViewId } from '@/store/uiStore';
 import { HelpDialog } from '@/views/panels/HelpDialog';
-import {
-  deleteSelection,
-  duplicateSelection,
-  Inspector,
-  nudgeSelection,
-  rotateSelection,
-} from '@/views/panels/Inspector';
+import { Inspector } from '@/views/panels/Inspector';
 import { Library } from '@/views/panels/Library';
 import { MaterialsDialog } from '@/views/panels/MaterialsDialog';
 import { PricingDialog } from '@/views/panels/PricingDialog';
 import { ProjectsDialog } from '@/views/panels/ProjectsDialog';
+import {
+  deleteSelection,
+  duplicateSelection,
+  nudgeSelection,
+  rotateSelection,
+} from '@/views/planActions';
 import { PlanView } from '@/views/plan2d/PlanView';
 import { TOOLS } from '@/views/plan2d/tools';
 import { TopBar } from '@/views/TopBar';
 
-// three.js is large: load the 3D views only when first opened so the plan appears fast.
-const Scene3D = lazy(() => import('@/views/view3d/Scene3D').then((m) => ({ default: m.Scene3D })));
-const ClosetDesigner = lazy(() =>
-  import('@/views/closet/ClosetDesigner').then((m) => ({ default: m.ClosetDesigner })),
-);
+// Load 3D/closet modules lazily on initial render, then warm them in background so view switches never stall.
+const loadScene3D = () => import('@/views/view3d/Scene3D').then((m) => ({ default: m.Scene3D }));
+const loadClosetDesigner = () =>
+  import('@/views/closet/ClosetDesigner').then((m) => ({ default: m.ClosetDesigner }));
+
+const lazyWithRetry = <T extends React.ComponentType>(load: () => Promise<{ default: T }>) =>
+  lazy(() => load().catch(() => load()));
+
+const Scene3D = lazyWithRetry(loadScene3D);
+const ClosetDesigner = lazyWithRetry(loadClosetDesigner);
 const Loading = () => <div className="loading">Loading 3D…</div>;
+
+class ViewErrorBoundary extends Component<
+  { viewKey: string; children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidUpdate(prev: { viewKey: string }) {
+    if (prev.viewKey !== this.props.viewKey && this.state.error) {
+      this.setState({ error: null });
+    }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="loading">
+          <div style={{ textAlign: 'center', maxWidth: 320 }}>
+            <p className="muted">Could not load this view.</p>
+            <button className="btn small" onClick={() => this.setState({ error: null })}>
+              Retry
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const TOOL_KEYS: Record<string, PlanToolId> = {
   v: 'select',
@@ -62,29 +100,46 @@ function useShortcuts() {
         e.preventDefault();
         return duplicateSelection();
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (VIEW_KEYS[k]) return ui.set({ view: VIEW_KEYS[k] });
-      if (ui.view === 'closet' || ui.dialog) return;
-      const tool = TOOLS[ui.tool];
-      if (tool.onKey?.(e)) return;
-      if (k === 'escape') {
-        tool.reset?.();
-        if (ui.tool !== 'select') ui.set({ tool: 'select', placing: null });
-        else ui.select(null);
+      if (e.ctrlKey || e.metaKey || e.altKey || ui.dialog) return;
+
+      // In 3D walk mode WASD/arrows move the camera and Esc exits walk.
+      if ((ui.view === '3d' || ui.view === 'split') && ui.cameraMode === 'walk') {
+        if (k === 'escape') ui.set({ cameraMode: 'orbit' });
         return;
       }
+
+      if (ui.view !== 'closet' && ui.view !== '3d') {
+        const tool = TOOLS[ui.tool];
+        if (tool.onKey?.(e)) return;
+        if (k === 'escape') {
+          tool.reset?.();
+          if (ui.tool !== 'select') ui.set({ tool: 'select', placing: null });
+          else ui.select(null);
+          return;
+        }
+      }
+      if (VIEW_KEYS[k]) return ui.set({ view: VIEW_KEYS[k] });
+      if (ui.view === 'closet') return;
+      if (ui.view === '3d' && k === 'escape') {
+        ui.select(null);
+        return;
+      }
+
       if (k === 'delete' || k === 'backspace') return deleteSelection();
-      const arrow = ARROWS[k];
-      if (arrow && ui.selection) {
-        e.preventDefault();
-        const step = e.shiftKey ? 100 : 10;
-        return nudgeSelection(arrow[0] * step, arrow[1] * step);
+      if (ui.view !== '3d') {
+        const arrow = ARROWS[k];
+        if (arrow && ui.selection) {
+          e.preventDefault();
+          const step = e.shiftKey ? 100 : 10;
+          return nudgeSelection(arrow[0] * step, arrow[1] * step);
+        }
       }
       if (k === 'q' || (k === 'e' && ui.selection?.kind === 'instance'))
         return rotateSelection(((k === 'e' ? 1 : -1) * Math.PI) / 2);
+      if (ui.view === '3d') return;
       if (k === 'e') return ui.setTool('recess');
       if (TOOL_KEYS[k]) {
-        tool.reset?.();
+        TOOLS[ui.tool].reset?.();
         ui.setTool(TOOL_KEYS[k]);
       }
     };
@@ -96,23 +151,34 @@ function useShortcuts() {
 export function App() {
   useShortcuts();
   const { view, dialog, toast } = useUiStore();
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      void loadScene3D().catch(() => {});
+      void loadClosetDesigner().catch(() => {});
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, []);
   return (
     <div className="app">
       <TopBar />
       <main className="main">
         {view === 'closet' ? (
-          <Suspense fallback={<Loading />}>
-            <ClosetDesigner />
-          </Suspense>
+          <ViewErrorBoundary viewKey={view}>
+            <Suspense fallback={<Loading />}>
+              <ClosetDesigner />
+            </Suspense>
+          </ViewErrorBoundary>
         ) : (
           <>
             <Library />
             <div className={`workspace ${view}`}>
               {(view === 'plan' || view === 'split') && <PlanView />}
               {(view === '3d' || view === 'split') && (
-                <Suspense fallback={<Loading />}>
-                  <Scene3D />
-                </Suspense>
+                <ViewErrorBoundary viewKey={view}>
+                  <Suspense fallback={<Loading />}>
+                    <Scene3D />
+                  </Suspense>
+                </ViewErrorBoundary>
               )}
             </div>
             <Inspector />

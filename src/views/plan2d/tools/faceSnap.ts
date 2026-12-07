@@ -3,10 +3,12 @@ import { dist, projectOnSegment, type Vec2 } from '@/core/math/vec';
 import { planGeometry } from '@/core/plan/geometry';
 import { snapPoint } from '@/core/plan/snap';
 import { projectStore } from '@/store/projectStore';
+import { useUiStore } from '@/store/uiStore';
 import { SNAP_PX, type ToolContext } from './types';
 
 export function faceSnap(ctx: ToolContext, opts: { nodes?: boolean } = {}): Vec2 {
-  if (ctx.alt) return ctx.point;
+  const disabled = useUiStore.getState().snapEnabled ? ctx.alt : !ctx.alt;
+  if (disabled) return ctx.point;
   const project = projectStore.get();
   const tol = SNAP_PX * ctx.mmPerPx;
   if (opts.nodes) {

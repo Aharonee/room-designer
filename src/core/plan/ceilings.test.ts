@@ -82,7 +82,7 @@ describe('ceiling heights', () => {
     expect(ceilingOver(p, geom, clear, { x: 2000, y: 1500 }).height).toBe(2600);
 
     const issues = checkFit(p, geom, tall(1100, 1500, 2400));
-    expect(issues.some((i) => i.message.includes('lowered ceiling “Corridor” (2300 mm) by 100 mm'))).toBe(
+    expect(issues.some((i) => i.message.includes('lowered ceiling “Corridor” (230 cm) by 10 cm'))).toBe(
       true,
     );
     expect(checkFit(p, geom, tall(2000, 1500, 2400)).some((i) => i.message.includes('ceiling'))).toBe(false);

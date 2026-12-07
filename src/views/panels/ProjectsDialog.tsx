@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { createEmptyProject } from '@/core/model/defaults';
+import { PROJECT_TEMPLATES, type ProjectTemplate } from '@/core/model/templates';
 import { exportProject, importProjectFile, pickFile } from '@/store/io';
 import {
   deleteStoredProject,
+  duplicateProject,
   listProjects,
   loadStoredProject,
   saveProject,
@@ -45,12 +47,35 @@ export function ProjectsDialog() {
     useProjectStore.getState().load(p);
     ui.set({ selection: null, editingClosetId: null, dialog: null, view: 'plan', tool: 'room' });
   };
+  const createFromTemplate = async (tpl: ProjectTemplate) => {
+    await saveProject(useProjectStore.getState().project);
+    const p = tpl.create();
+    await saveProject(p);
+    useProjectStore.getState().load(p);
+    ui.set({
+      selection: null,
+      editingClosetId: null,
+      dialog: null,
+      view: ui.view === 'closet' ? 'plan' : ui.view,
+      tool: tpl.id === 'blank' ? 'room' : 'select',
+    });
+  };
+  const duplicate = async (id: string) => {
+    const cur = useProjectStore.getState().project;
+    await saveProject(cur);
+    const src = id === cur.id ? cur : await loadStoredProject(id);
+    if (!src) return;
+    const copy = await duplicateProject(src);
+    useProjectStore.getState().load(copy);
+    ui.set({ selection: null, editingClosetId: null, dialog: null });
+    ui.showToast(`Duplicated as “${copy.name}”`);
+  };
 
   return (
     <Dialog title="Projects" onClose={close} wide>
       <p className="muted small">
-        Projects are saved automatically in this browser. Browsers can clear site data (Safari does after 7
-        days without a visit), so export a backup file now and then. Each floor is its own project.
+        Projects are saved automatically in this browser. Export a backup file now and then. Each floor is its
+        own project.
       </p>
       <div className="btn-row">
         <button className="btn primary" onClick={() => void create()}>
@@ -100,6 +125,16 @@ export function ProjectsDialog() {
           <Icon name="share" size={16} /> Copy share link
         </button>
       </div>
+      <h4>Start from a template</h4>
+      <div className="template-picker">
+        {PROJECT_TEMPLATES.map((t) => (
+          <button key={t.id} className="tpl-card" onClick={() => void createFromTemplate(t)}>
+            <strong>{t.label}</strong>
+            <span className="muted small">{t.subtitle}</span>
+          </button>
+        ))}
+      </div>
+      <h4>Saved in this browser</h4>
       <table className="table projects">
         <thead>
           <tr>
@@ -116,6 +151,14 @@ export function ProjectsDialog() {
               <td>{ago(p.modified)}</td>
               <td>{ago(p.lastExported)}</td>
               <td className="num">
+                <button
+                  className="icon-btn"
+                  title="Duplicate project"
+                  aria-label={`Duplicate ${p.name}`}
+                  onClick={() => void duplicate(p.id)}
+                >
+                  <Icon name="copy" size={16} />
+                </button>
                 {p.id !== current.id && (
                   <>
                     <button className="btn small" onClick={() => void open(p.id)}>
